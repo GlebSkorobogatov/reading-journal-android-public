@@ -33,6 +33,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.Modifier
 import androidx.activity.compose.LocalActivity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.*
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -61,6 +62,8 @@ private enum class RootTab(val route: String, val title: String) {
 
 private val tabTitles = RootTab.entries.map { it.title }
 private const val RootRoute = "Root"
+private const val SettingsRoute = "Настройки"
+private const val SettingsUnderlayRoute = "SettingsUnderlay"
 private const val BookRoute = "Book/{bookId}"
 private const val RecordRoute = "RecordReading/{bookId}/{cycleId}"
 
@@ -91,38 +94,36 @@ private fun JournalShell(
 ) {
     val nav = rememberNavController()
     Surface(Modifier.fillMaxSize().testTag("theme-${LocalJournalDark.current}"), color = LocalJournalColors.current.background) {
-        // Navigation 2.10 draws the forward destination above the previous one, and on a pop
-        // keeps the outgoing destination above (its z is not lowered). Settings therefore slides
-        // over the root. Each destination paints its own opaque background in JournalChrome;
-        // without that, the root shows through the sliding sheet and the two chromes mix.
-        // Record and the other children keep the crossfade. Predictive Back seeks the same slide
-        // and must not use the platform scaleOut.
         NavHost(nav, RootRoute, Modifier.fillMaxSize()
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)).clipToBounds(),
-            enterTransition = {
-                if (targetState.destination.route == "Настройки") slideInHorizontally(tween(Motion.transition)) { it }
-                else fadeIn(tween(Motion.transition))
-            },
-            exitTransition = {
-                if (targetState.destination.route == "Настройки") ExitTransition.None
-                else fadeOut(tween(Motion.transition))
-            },
-            popEnterTransition = {
-                if (isSettingsReturn()) EnterTransition.None else fadeIn(tween(Motion.transition))
-            },
-            popExitTransition = {
-                if (isSettingsReturn()) slideOutHorizontally(tween(Motion.transition)) { it }
-                else fadeOut(tween(Motion.transition))
-            },
-            predictivePopEnterTransition = { _ ->
-                if (isSettingsReturn()) EnterTransition.None else fadeIn(tween(Motion.transition))
-            },
-            predictivePopExitTransition = { edge ->
-                if (isSettingsReturn()) slideOutHorizontally(tween(Motion.transition, easing = LinearEasing)) {
-                    if (edge == BackEventCompat.EDGE_LEFT) it else -it
-                } else fadeOut(tween(Motion.transition))
-            }) {
-            composable(RootRoute) { RootPager(nav, overview, onDemoAction, shell) }
+            enterTransition = { fadeIn(tween(Motion.transition)) },
+            exitTransition = { fadeOut(tween(Motion.transition)) },
+            predictivePopEnterTransition = { _ -> fadeIn(tween(Motion.transition)) },
+            predictivePopExitTransition = { _ -> fadeOut(tween(Motion.transition)) },
+        ) {
+            composable(RootRoute) {
+                val settingsNav = rememberNavController()
+                val settingsEntry by settingsNav.currentBackStackEntryAsState()
+                val settingsRoute = settingsEntry?.destination?.route
+                val settingsOpen = settingsRoute != null && settingsRoute != SettingsUnderlayRoute
+                val focusManager = LocalFocusManager.current
+                LaunchedEffect(settingsOpen) { if (settingsOpen) focusManager.clearFocus(force = true) }
+
+                // Keep the already laid out pager under Settings. Rebuilding it during pop
+                // can consume the slide's frames. The opaque sheet moves over it in either direction.
+                Box(Modifier.fillMaxSize()) {
+                    val underlay = if (settingsOpen) Modifier.clearAndSetSemantics {
+                        hideFromAccessibility()
+                    } else Modifier
+                    Box(Modifier.fillMaxSize().then(underlay).focusProperties {
+                        onEnter = { if (settingsOpen) cancelFocusChange() }
+                    }.focusGroup()) {
+                        RootPager(nav, overview, onDemoAction, shell, active = !settingsOpen,
+                            onOpenSettings = { settingsNav.navigate(SettingsRoute) { launchSingleTop = true } })
+                    }
+                    SettingsNavigation(settingsNav, state, onTheme, overview, onDemoAction)
+                }
+            }
             StatisticsDestination.entries.forEach { destination -> composable(destination.route) {
                 ShellPage(destination.title, onAction = { nav.popBackStack() }) {
                     val context = when (destination) {
@@ -153,44 +154,80 @@ private fun JournalShell(
                     }
                 }
             }
-            composable("Настройки") {
-                ShellPage("Настройки", onAction = { nav.popBackStack() }) {
-                    val chrome = LocalChromeObstruction.current
-                    Column(Modifier.chromeScroll().fillMaxSize().testTag("settings-content").verticalScroll(rememberScrollState())
-                        .padding(start = Space.lg, end = Space.lg, bottom = chrome.bottom + Space.lg,
-                            top = chrome.top + Space.lg),
-                        verticalArrangement = Arrangement.spacedBy(Space.lg)) {
-                        Text("Демонстрационные настройки UI-01. Выбор темы не сохраняется после завершения процесса.")
-                        Text("Тема", Modifier.semantics { heading() }, style = JournalType.section)
-                        ThemeMode.entries.forEach { mode ->
-                            JournalChip(mode.label, state.value.theme == mode, { onTheme(mode) }, Modifier.fillMaxWidth())
-                        }
-                        if (BuildConfig.DEBUG) {
-                            JournalButton("Каталог компонентов · debug", {
-                                nav.navigate("Компоненты") { launchSingleTop = true }
-                            })
-                            JournalButton("Наборы демонстрации · debug", {
-                                nav.navigate("DemoScenarios") { launchSingleTop = true }
-                            })
-                        }
+        }
+    }
+}
+
+@Composable
+private fun SettingsNavigation(
+    nav: androidx.navigation.NavHostController,
+    state: State<ShellState>,
+    onTheme: (ThemeMode) -> Unit,
+    overview: State<ReadingDemoUi>,
+    onDemoAction: (DemoAction) -> Unit,
+) {
+    NavHost(nav, SettingsUnderlayRoute, Modifier.fillMaxSize().clipToBounds(),
+        enterTransition = {
+            if (targetState.destination.route == SettingsRoute) slideInHorizontally(tween(Motion.transition)) { it }
+            else fadeIn(tween(Motion.transition))
+        },
+        exitTransition = {
+            if (targetState.destination.route == SettingsRoute) ExitTransition.None else fadeOut(tween(Motion.transition))
+        },
+        popEnterTransition = {
+            if (isSettingsReturn()) EnterTransition.None else fadeIn(tween(Motion.transition))
+        },
+        popExitTransition = {
+            if (isSettingsReturn()) slideOutHorizontally(tween(Motion.transition)) { it }
+            else fadeOut(tween(Motion.transition))
+        },
+        predictivePopEnterTransition = { _ ->
+            if (isSettingsReturn()) EnterTransition.None else fadeIn(tween(Motion.transition))
+        },
+        predictivePopExitTransition = { edge ->
+            if (isSettingsReturn()) slideOutHorizontally(tween(Motion.transition, easing = LinearEasing)) {
+                if (edge == BackEventCompat.EDGE_LEFT) it else -it
+            } else fadeOut(tween(Motion.transition))
+        },
+    ) {
+        composable(SettingsUnderlayRoute) { Box(Modifier.fillMaxSize()) }
+        composable(SettingsRoute) {
+            ShellPage(SettingsRoute, onAction = { nav.popBackStack() }) {
+                val chrome = LocalChromeObstruction.current
+                Column(Modifier.chromeScroll().fillMaxSize().testTag("settings-content").verticalScroll(rememberScrollState())
+                    .padding(start = Space.lg, end = Space.lg, bottom = chrome.bottom + Space.lg,
+                        top = chrome.top + Space.lg),
+                    verticalArrangement = Arrangement.spacedBy(Space.lg)) {
+                    Text("Демонстрационные настройки UI-01. Выбор темы не сохраняется после завершения процесса.")
+                    Text("Тема", Modifier.semantics { heading() }, style = JournalType.section)
+                    ThemeMode.entries.forEach { mode ->
+                        JournalChip(mode.label, state.value.theme == mode, { onTheme(mode) }, Modifier.fillMaxWidth())
+                    }
+                    if (BuildConfig.DEBUG) {
+                        JournalButton("Каталог компонентов · debug", {
+                            nav.navigate("Компоненты") { launchSingleTop = true }
+                        })
+                        JournalButton("Наборы демонстрации · debug", {
+                            nav.navigate("DemoScenarios") { launchSingleTop = true }
+                        })
                     }
                 }
             }
-            if (BuildConfig.DEBUG) {
-                composable("Компоненты") {
-                    ShellPage("Компоненты", onAction = { nav.popBackStack() }) { ComponentCatalog() }
-                }
-                composable("DemoScenarios") {
-                    ShellPage("Наборы демонстрации", onAction = { nav.popBackStack() }) {
-                        val chrome = LocalChromeObstruction.current
-                        Column(Modifier.chromeScroll().fillMaxSize().verticalScroll(rememberScrollState())
-                            .padding(start = Space.lg, end = Space.lg, bottom = chrome.bottom + Space.lg,
-                                top = chrome.top + Space.lg),
-                            verticalArrangement = Arrangement.spacedBy(Space.md)) {
-                            DemoScenario.entries.forEach { scenario ->
-                                JournalChip(scenario.title, overview.value.scenario == scenario,
-                                    { onDemoAction(DemoAction.SelectScenario(scenario)) }, Modifier.fillMaxWidth())
-                            }
+        }
+        if (BuildConfig.DEBUG) {
+            composable("Компоненты") {
+                ShellPage("Компоненты", onAction = { nav.popBackStack() }) { ComponentCatalog() }
+            }
+            composable("DemoScenarios") {
+                ShellPage("Наборы демонстрации", onAction = { nav.popBackStack() }) {
+                    val chrome = LocalChromeObstruction.current
+                    Column(Modifier.chromeScroll().fillMaxSize().verticalScroll(rememberScrollState())
+                        .padding(start = Space.lg, end = Space.lg, bottom = chrome.bottom + Space.lg,
+                            top = chrome.top + Space.lg),
+                        verticalArrangement = Arrangement.spacedBy(Space.md)) {
+                        DemoScenario.entries.forEach { scenario ->
+                            JournalChip(scenario.title, overview.value.scenario == scenario,
+                                { onDemoAction(DemoAction.SelectScenario(scenario)) }, Modifier.fillMaxWidth())
                         }
                     }
                 }
@@ -200,7 +237,7 @@ private fun JournalShell(
 }
 
 private fun AnimatedContentTransitionScope<NavBackStackEntry>.isSettingsReturn() =
-    initialState.destination.route == "Настройки" && targetState.destination.route == RootRoute
+    initialState.destination.route == SettingsRoute && targetState.destination.route == SettingsUnderlayRoute
 
 /**
  * One chrome and one pager. The pager still performs the gesture. The selected page is kept in
@@ -218,6 +255,8 @@ private fun RootPager(
     overview: State<ReadingDemoUi>,
     onDemoAction: (DemoAction) -> Unit,
     shell: ShellViewModel,
+    active: Boolean,
+    onOpenSettings: () -> Unit,
 ) {
     val pageCount = RootTab.entries.size
     val pager = remember {
@@ -253,13 +292,13 @@ private fun RootPager(
     val index by remember { derivedStateOf { pager.currentPage.coerceIn(0, RootTab.entries.lastIndex) } }
     val settled by remember { derivedStateOf { pager.settledPage.coerceIn(0, RootTab.entries.lastIndex) } }
     val position by remember { derivedStateOf { pager.currentPage + pager.currentPageOffsetFraction } }
-    BackHandler(awayFromStart) {
+    BackHandler(active && awayFromStart) {
         choosePage(0)
         scope.launch { pager.animateScrollToPage(0, animationSpec = pageSpring) }
     }
     ShellPage(
         title = RootTab.entries[index].title,
-        onAction = { nav.navigate("Настройки") { launchSingleTop = true } },
+        onAction = onOpenSettings,
         onTab = { label ->
             val target = RootTab.entries.indexOfFirst { it.title == label }
             if (target >= 0) {

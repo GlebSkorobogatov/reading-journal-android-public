@@ -2,12 +2,15 @@ package ru.gleb.readingjournal
 
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.view.KeyEvent
 import androidx.activity.BackEventCompat
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -49,35 +52,90 @@ class ShellPolishTest {
         save(bitmap, "polish-launcher-android-mask")
     }
 
-    @Test fun predictiveSettingsBackDoesNotScaleAndSupportsCancelAndCommit() {
-        rule.onNode(hasContentDescription("Библиотека") and hasClickAction()).performClick()
-        for (edge in listOf(BackEventCompat.EDGE_LEFT, BackEventCompat.EDGE_RIGHT)) {
-            rule.onNodeWithContentDescription("Настройки").performClick()
-            rule.onNodeWithText("Тема").assertIsDisplayed()
-            val initial = settingsBounds()
-            rule.onNodeWithText("Библиотека · UI-03").assertDoesNotExist()
-            startBack(0.6f, edge)
-            rule.waitForIdle()
-            // Prove the predictive preview is active, rather than testing an idle page.
-            rule.onNodeWithText("Библиотека · UI-03").assertExists()
-            val during = settingsBounds()
-            assertEquals("Back must not shrink Settings width", initial.width, during.width, 1f)
-            assertEquals("Back must not shrink Settings height", initial.height, during.height, 1f)
-            assertTrue("Settings must follow the swipe edge", if (edge == BackEventCompat.EDGE_LEFT)
-                during.left > initial.left + 1f else during.left < initial.left - 1f)
-            screenshot("polish-settings-back-progress-$edge")
-            rule.runOnUiThread { rule.activity.onBackPressedDispatcher.dispatchOnBackCancelled() }
-            rule.onNodeWithText("Тема").assertIsDisplayed()
-            assertEquals("Cancelled Back restores position", initial.left, settingsBounds().left, 1f)
-            rule.onNodeWithText("Библиотека · UI-03").assertDoesNotExist()
-            screenshot("polish-settings-back-cancelled-$edge")
-            startBack(0.75f, edge)
-            rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
-            rule.onNodeWithText("Библиотека · UI-03").assertIsDisplayed()
-            rule.onNode(hasContentDescription("Библиотека") and hasClickAction()).assertIsSelected()
-            rule.onNodeWithTag("settings-content").assertDoesNotExist()
-            screenshot("polish-settings-back-complete-$edge")
+    @Test fun settingsSlidesRightOnToolbarAndSystemBackFromEveryTab() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        for ((index, title) in rootTabs.withIndex()) {
+            val tab = rule.onNode(hasContentDescription(title) and hasClickAction())
+            tab.performClick().assertIsSelected()
+            val pager = rule.onNodeWithTag("root-pager").fetchSemanticsNode().layoutInfo
+            for (systemBack in listOf(false, true)) {
+                val path = if (systemBack) "system" else "toolbar"
+                rule.onNodeWithContentDescription("Настройки").performClick()
+                rule.onNodeWithText("Тема").assertIsDisplayed()
+                rule.onAllNodesWithTag("chrome-tabs").assertCountEquals(0)
+                val initial = settingsBounds()
+                rule.mainClock.autoAdvance = false
+                try {
+                    if (systemBack) {
+                        instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+                    } else {
+                        rule.onNodeWithContentDescription("Назад").performSemanticsAction(SemanticsActions.OnClick)
+                    }
+                    rule.mainClock.advanceTimeBy(80)
+                    val first = settingsBounds()
+                    assertSlideFrame(initial, first, initial.left, BackEventCompat.EDGE_LEFT, "$title/$path first")
+                    if (index == 1) screenshot("settings-$path-1")
+                    rule.mainClock.advanceTimeBy(64)
+                    val second = settingsBounds()
+                    assertSlideFrame(initial, second, first.left, BackEventCompat.EDGE_LEFT, "$title/$path second")
+                    if (index == 1) screenshot("settings-$path-2")
+                } finally {
+                    rule.mainClock.autoAdvance = true
+                }
+                tab.assertIsSelected()
+                rule.onAllNodesWithTag("chrome-tabs").assertCountEquals(1)
+                rule.onNodeWithTag("settings-content").assertDoesNotExist()
+                assertSame("The return must reveal the already laid out root pager", pager,
+                    rule.onNodeWithTag("root-pager").fetchSemanticsNode().layoutInfo)
+            }
         }
+    }
+
+    @Test fun predictiveSettingsBackDoesNotScaleAndSupportsCancelAndCommit() {
+        for ((index, title) in rootTabs.withIndex()) {
+            val tab = rule.onNode(hasContentDescription(title) and hasClickAction())
+            tab.performClick().assertIsSelected()
+            for (edge in listOf(BackEventCompat.EDGE_LEFT, BackEventCompat.EDGE_RIGHT)) {
+                rule.onNodeWithContentDescription("Настройки").performClick()
+                rule.onNodeWithText("Тема").assertIsDisplayed()
+                val initial = settingsBounds()
+                rule.onAllNodesWithTag("chrome-tabs").assertCountEquals(0)
+                startBack(0.25f, edge)
+                val first = settingsBounds()
+                assertSlideFrame(initial, first, initial.left, edge, "$title/$edge quarter")
+                progressBack(0.6f, edge)
+                val during = settingsBounds()
+                assertSlideFrame(initial, during, first.left, edge, "$title/$edge past half")
+                // The covered root does not become a second TalkBack navigation target mid-gesture.
+                rule.onAllNodesWithTag("chrome-tabs").assertCountEquals(0)
+                if (index == 2) screenshot("polish-settings-back-progress-$edge")
+                rule.runOnUiThread { rule.activity.onBackPressedDispatcher.dispatchOnBackCancelled() }
+                rule.onNodeWithText("Тема").assertIsDisplayed()
+                val restored = settingsBounds()
+                assertEquals("Cancelled Back restores position", initial.left, restored.left, 1f)
+                assertEquals("Cancelled Back restores width", initial.width, restored.width, 1f)
+                rule.onAllNodesWithTag("chrome-tabs").assertCountEquals(0)
+                if (index == 2) screenshot("polish-settings-back-cancelled-$edge")
+                startBack(0.75f, edge)
+                rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+                tab.assertIsSelected()
+                rule.onAllNodesWithTag("chrome-tabs").assertCountEquals(1)
+                rule.onNodeWithTag("settings-content").assertDoesNotExist()
+                if (index == 2) screenshot("polish-settings-back-complete-$edge")
+            }
+        }
+    }
+
+    private fun assertSlideFrame(initial: Rect, frame: Rect, previousX: Float, edge: Int, case: String) {
+        val direction = if (edge == BackEventCompat.EDGE_LEFT) 1 else -1
+        val distance = (frame.left - initial.left) * direction
+        assertEquals("Back must not shrink Settings width: $case", initial.width, frame.width, 1f)
+        assertEquals("Back must not shrink Settings height: $case", initial.height, frame.height, 1f)
+        assertEquals("Back must not move Settings vertically: $case", initial.top, frame.top, 1f)
+        assertTrue("Settings must move along the swipe direction: $case, x=${frame.left}, previous=$previousX",
+            (frame.left - previousX) * direction > 1f)
+        assertTrue("Settings must still cross the viewport in an intermediate frame: $case, distance=$distance",
+            distance < initial.width - 1f)
     }
 
     private fun assertPlaceholderCentered(case: String) {
@@ -102,6 +160,14 @@ class ShellPolishTest {
             dispatcher.dispatchOnBackProgressed(BackEventCompat(100f, 100f, progress, edge))
         }
     }
+
+    private fun progressBack(progress: Float, edge: Int) {
+        rule.runOnUiThread {
+            rule.activity.onBackPressedDispatcher.dispatchOnBackProgressed(BackEventCompat(100f, 100f, progress, edge))
+        }
+    }
+
+    private val rootTabs = listOf("Читаю сейчас", "Статистика", "Библиотека")
 
     private fun screenshot(name: String) {
         rule.waitForIdle()
