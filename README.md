@@ -12,7 +12,7 @@
 
 **UI-02 — ACCEPTED / MERGED.** Владелец окончательно принял «Читаю сейчас» и компактный обзор «Статистика» 27 ноября 2026 г.: Samsung Galaxy A55, 14/14 PASS, замечаний нет. Принятая сборка `0.2.0-rev02`, Head `63fea51ff8f5f8e32ba3b1dfc1fca0165ccca57e`, SHA-256 APK `c2d2732c4eb81f6d47f63d595a95ddfb90a4333920b50dcb2d5d7f921572abb6`. [Отчёт](docs/acceptance/UI-02.md). [PR №7](https://github.com/GlebSkorobogatov/reading-journal-android-public/pull/7) объединён, main `56341fbcb97f932b7c53e7e6982b9934453fb19a`.
 
-**UI-02.1 — повторная ручная приёмка Samsung Galaxy A55 PASS.** Владелец проверил сборку `0.2.1-motion` (7), `SOURCE_SHA` `b1bc2330f7d84b41091846f2aaca235eef25fbaf`. Приняты внешний вид, островки, иконки, жесты, анимации, возврат из настроек и восстановление вкладки. [PR №8](https://github.com/GlebSkorobogatov/reading-journal-android-public/pull/8) открыт. Следующая контрольная точка — Full CI на API 26, 35 и 36, который запускает владелец на итоговом Head. [Отчёт](docs/acceptance/UI-02.1.md). UI-03, UI-09 и UI-12 остаются будущими этапами.
+**UI-02.1 — окончательная ручная приёмка на Samsung Galaxy A55 PASS.** Владелец принял обновлённые значки без замечаний, 4/4 PASS. Проверенная сборка `0.2.1-motion` (7) имеет `SOURCE_SHA` `f5c06d0daf6370297e187bb16914020ca62a3dbd`. [PR №8](https://github.com/GlebSkorobogatov/reading-journal-android-public/pull/8) открыт. Следующая контрольная точка — Full CI на итоговом Head на API 26, 35 и 36, запуск владельцем. [Отчёт](docs/acceptance/UI-02.1.md). UI-03, UI-09 и UI-12 остаются будущими этапами.
 
 ## Документация и границы
 
