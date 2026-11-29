@@ -20,6 +20,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Rule
 import org.junit.Test
 import ru.gleb.readingjournal.app.MainActivity
@@ -42,14 +43,16 @@ class FloatingChromeShellTest {
         for ((mode, palette) in listOf(ThemeMode.LIGHT to LightColors, ThemeMode.DARK to DarkColors)) {
             rule.runOnIdle { ViewModelProvider(rule.activity)[ShellViewModel::class.java].selectTheme(mode) }
             for ((selected, target) in tabs.withIndex()) {
-                target.performClick().assertIsSelected()
+                // Measure the resting tint. Touch input starts a native ripple whose fade can
+                // still be drawn over the icon after Compose has finished the tab transition.
+                target.performSemanticsAction(SemanticsActions.OnClick).assertIsSelected()
                 rule.onAllNodes(tab).assertCountEquals(3)
                 val island = rule.onNodeWithTag("chrome-tabs").fetchSemanticsNode().boundsInRoot
                 val indicator = rule.onNodeWithTag("tab-indicator").fetchSemanticsNode().boundsInRoot
                 val sectors = tabs.map { it.fetchSemanticsNode().boundsInRoot }
-                val bounds = labels.map { label ->
+                val icons = labels.map { label ->
                     rule.onNodeWithTag("nav-icon-$label", useUnmergedTree = true).assertIsDisplayed()
-                        .fetchSemanticsNode().boundsInRoot
+                        .fetchSemanticsNode()
                 }
                 with(rule.density) {
                     assertEquals(3f * 72.dp.roundToPx() + 2f * 12.dp.roundToPx(), island.width, 1f)
@@ -57,7 +60,8 @@ class FloatingChromeShellTest {
                     assertEquals(24.dp.roundToPx().toFloat(), indicator.width, 1f)
                     assertEquals(2.dp.roundToPx().toFloat(), indicator.height, 1f)
                     assertEquals(sectors[selected].center.x, indicator.center.x, 1f)
-                    bounds.zip(sectors).forEach { (icon, sector) ->
+                    icons.zip(sectors).forEach { (node, sector) ->
+                        val icon = node.boundsInRoot
                         assertEquals(72.dp.roundToPx().toFloat(), sector.width, 1f)
                         assertEquals(52.dp.roundToPx().toFloat(), sector.height, 1f)
                         assertEquals(28.dp.roundToPx().toFloat(), icon.width, 1f)
@@ -66,21 +70,54 @@ class FloatingChromeShellTest {
                         assertEquals(sector.center.y, icon.center.y, 1f)
                     }
                 }
-                val image = rule.onRoot().captureToImage()
+                val root = rule.onRoot()
+                val rootNode = root.fetchSemanticsNode()
+                val origin = rootNode.boundsInRoot
+                val image = root.captureToImage()
+                val bitmap = image.asAndroidBitmap()
                 val pixels = image.toPixelMap()
-                bounds.forEachIndexed { index, icon ->
+                val surface = palette.surface.toArgb()
+                icons.forEachIndexed { index, node ->
+                    val icon = node.boundsInRoot
+                    // captureToImage crops to the captured node's rounded bounds.
+                    val region = android.graphics.Rect(
+                        icon.left.roundToInt() - origin.left.roundToInt(),
+                        icon.top.roundToInt() - origin.top.roundToInt(),
+                        icon.right.roundToInt() - origin.left.roundToInt(),
+                        icon.bottom.roundToInt() - origin.top.roundToInt(),
+                    )
                     val expected = if (index == selected) palette.accent.toArgb() else palette.textSecondary.toArgb()
-                    val ink = (icon.top.roundToInt() until icon.bottom.roundToInt()).sumOf { y ->
-                        (icon.left.roundToInt() until icon.right.roundToInt()).count { x ->
-                            pixels[x, y].toArgb() == expected
+                    val diagnostic = "${mode.name}/${labels[index]} (selected=${labels[selected]}) " +
+                        "expected=${expected.argbHex()}, sample=$region, icon(root=$icon, window=${node.boundsInWindow}), " +
+                        "root(local=$origin, window=${rootNode.boundsInWindow}), " +
+                        "bitmap=${image.width}x${image.height} ${bitmap.config} ${bitmap.colorSpace?.name}"
+                    assertTrue("Icon sample outside the capture. $diagnostic",
+                        !region.isEmpty && region.left >= 0 && region.top >= 0 &&
+                            region.right <= pixels.width && region.bottom <= pixels.height)
+                    val colors = mutableMapOf<Int, Int>()
+                    for (y in region.top until region.bottom) {
+                        for (x in region.left until region.right) {
+                            val color = pixels[x, y].toArgb()
+                            colors[color] = (colors[color] ?: 0) + 1
                         }
                     }
-                    assertTrue("${mode.name}/${labels[index]} must draw with its selected/unselected tint", ink > 8)
+                    val ink = colors[expected] ?: 0
+                    // A handful of antialiased edge pixels must not pass for the stroke tint.
+                    val dominantInk = colors.entries.filter { it.key != surface }.maxByOrNull { it.value }
+                    if (ink <= 8 || dominantInk?.key != expected) {
+                        val frequent = colors.entries.sortedByDescending { it.value }.take(8)
+                            .joinToString { "${it.key.argbHex()}×${it.value}" }
+                        fail("Icon tint must be the most frequent non-surface color with more than 8 " +
+                            "exact sRGB pixels, found $ink. Dominant ink=${dominantInk?.key?.argbHex()}. $diagnostic. " +
+                            "Most frequent ARGB pixels: $frequent")
+                    }
                 }
-                saveShot(image.asAndroidBitmap(), "nav-icons-${BuildConfig.SOURCE_SHA.take(8)}-${mode.name}-$selected")
+                saveShot(bitmap, "nav-icons-${BuildConfig.SOURCE_SHA.take(8)}-${mode.name}-$selected")
             }
         }
     }
+
+    private fun Int.argbHex(): String = "#${toUInt().toString(16).padStart(8, '0')}"
 
     @Test fun realListsHideOnlyForAUserScrollAndTheNextTabRestoresThem() {
         rule.runOnIdle {
