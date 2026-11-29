@@ -5,6 +5,7 @@ import android.graphics.Canvas
 import android.view.KeyEvent
 import androidx.activity.BackEventCompat
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -74,11 +75,11 @@ class ShellPolishTest {
                     rule.mainClock.advanceTimeBy(80)
                     val first = settingsBounds()
                     assertSlideFrame(initial, first, initial.left, BackEventCompat.EDGE_LEFT, "$title/$path first")
-                    if (index == 1) screenshot("settings-$path-1")
+                    if (index == 1) captureSettingsFrame("settings-$path-1")
                     rule.mainClock.advanceTimeBy(64)
                     val second = settingsBounds()
                     assertSlideFrame(initial, second, first.left, BackEventCompat.EDGE_LEFT, "$title/$path second")
-                    if (index == 1) screenshot("settings-$path-2")
+                    if (index == 1) captureSettingsFrame("settings-$path-2")
                 } finally {
                     rule.mainClock.autoAdvance = true
                 }
@@ -106,6 +107,7 @@ class ShellPolishTest {
                 progressBack(0.6f, edge)
                 val during = settingsBounds()
                 assertSlideFrame(initial, during, first.left, edge, "$title/$edge past half")
+                rule.onNodeWithTag("root-pager", useUnmergedTree = true).assertExists()
                 // The covered root does not become a second TalkBack navigation target mid-gesture.
                 rule.onAllNodesWithTag("chrome-tabs").assertCountEquals(0)
                 if (index == 2) screenshot("polish-settings-back-progress-$edge")
@@ -168,6 +170,12 @@ class ShellPolishTest {
     }
 
     private val rootTabs = listOf("Читаю сейчас", "Статистика", "Библиотека")
+
+    private fun captureSettingsFrame(name: String) {
+        // Compose draws and copies the window at the current test time. A display screenshot
+        // can still contain the preceding frame if the system compositor has not presented it.
+        save(rule.onRoot().captureToImage().asAndroidBitmap(), name)
+    }
 
     private fun screenshot(name: String) {
         rule.waitForIdle()
