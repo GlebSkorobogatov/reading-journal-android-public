@@ -55,6 +55,9 @@ app/src/main/res/drawable-nodpi/demo_cover_garden.png
 app/src/main/res/drawable/ic_closed_book.xml
 app/src/main/res/drawable/ic_launcher_foreground.xml
 app/src/main/res/drawable/ic_launcher_monochrome.xml
+app/src/main/res/drawable/ic_nav_library.xml
+app/src/main/res/drawable/ic_nav_reading.xml
+app/src/main/res/drawable/ic_nav_statistics.xml
 app/src/main/res/font/lora.ttf
 app/src/main/res/font/manrope.ttf
 app/src/main/res/mipmap-anydpi/ic_launcher.xml

@@ -98,6 +98,7 @@ object Metric {
     /** One bottom-navigation sector. The whole rectangle is the press target. */
     val navSectorWidth = 72.dp
     val navSectorHeight = 52.dp
+    val navIconSize = 28.dp
     /** Horizontal inset inside the navigation capsule, on both ends. */
     val navIslandInset = 12.dp
     /** Consumed vertical scroll that moves the islands from fully shown to fully hidden. */

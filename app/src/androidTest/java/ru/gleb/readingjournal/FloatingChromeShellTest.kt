@@ -8,11 +8,15 @@ import java.io.File
 import androidx.activity.BackEventCompat
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -24,10 +28,59 @@ import ru.gleb.readingjournal.app.ThemeMode
 import ru.gleb.readingjournal.demo.DemoAction
 import ru.gleb.readingjournal.demo.DemoScenario
 import ru.gleb.readingjournal.demo.ReadingDemoViewModel
+import ru.gleb.readingjournal.ui.designsystem.DarkColors
+import ru.gleb.readingjournal.ui.designsystem.LightColors
+import kotlin.math.roundToInt
 
 class FloatingChromeShellTest {
     @get:Rule val rule = createAndroidComposeRule<MainActivity>()
     private val tab = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)
+
+    @Test fun navigationIconsAreCenteredAt28DpAndTintEverySelectionInBothThemes() {
+        val labels = listOf("Читаю сейчас", "Статистика", "Библиотека")
+        val tabs = labels.map { rule.onNode(tab and hasContentDescription(it)) }
+        for ((mode, palette) in listOf(ThemeMode.LIGHT to LightColors, ThemeMode.DARK to DarkColors)) {
+            rule.runOnIdle { ViewModelProvider(rule.activity)[ShellViewModel::class.java].selectTheme(mode) }
+            for ((selected, target) in tabs.withIndex()) {
+                target.performClick().assertIsSelected()
+                rule.onAllNodes(tab).assertCountEquals(3)
+                val island = rule.onNodeWithTag("chrome-tabs").fetchSemanticsNode().boundsInRoot
+                val indicator = rule.onNodeWithTag("tab-indicator").fetchSemanticsNode().boundsInRoot
+                val sectors = tabs.map { it.fetchSemanticsNode().boundsInRoot }
+                val bounds = labels.map { label ->
+                    rule.onNodeWithTag("nav-icon-$label", useUnmergedTree = true).assertIsDisplayed()
+                        .fetchSemanticsNode().boundsInRoot
+                }
+                with(rule.density) {
+                    assertEquals(3f * 72.dp.roundToPx() + 2f * 12.dp.roundToPx(), island.width, 1f)
+                    assertEquals(52.dp.roundToPx().toFloat(), island.height, 1f)
+                    assertEquals(24.dp.roundToPx().toFloat(), indicator.width, 1f)
+                    assertEquals(2.dp.roundToPx().toFloat(), indicator.height, 1f)
+                    assertEquals(sectors[selected].center.x, indicator.center.x, 1f)
+                    bounds.zip(sectors).forEach { (icon, sector) ->
+                        assertEquals(72.dp.roundToPx().toFloat(), sector.width, 1f)
+                        assertEquals(52.dp.roundToPx().toFloat(), sector.height, 1f)
+                        assertEquals(28.dp.roundToPx().toFloat(), icon.width, 1f)
+                        assertEquals(28.dp.roundToPx().toFloat(), icon.height, 1f)
+                        assertEquals(sector.center.x, icon.center.x, 1f)
+                        assertEquals(sector.center.y, icon.center.y, 1f)
+                    }
+                }
+                val image = rule.onRoot().captureToImage()
+                val pixels = image.toPixelMap()
+                bounds.forEachIndexed { index, icon ->
+                    val expected = if (index == selected) palette.accent.toArgb() else palette.textSecondary.toArgb()
+                    val ink = (icon.top.roundToInt() until icon.bottom.roundToInt()).sumOf { y ->
+                        (icon.left.roundToInt() until icon.right.roundToInt()).count { x ->
+                            pixels[x, y].toArgb() == expected
+                        }
+                    }
+                    assertTrue("${mode.name}/${labels[index]} must draw with its selected/unselected tint", ink > 8)
+                }
+                saveShot(image.asAndroidBitmap(), "nav-icons-${BuildConfig.SOURCE_SHA.take(8)}-${mode.name}-$selected")
+            }
+        }
+    }
 
     @Test fun realListsHideOnlyForAUserScrollAndTheNextTabRestoresThem() {
         rule.runOnIdle {
@@ -184,6 +237,10 @@ class FloatingChromeShellTest {
         val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
         automation.waitForIdle(1_000, 3_000)
         val bitmap = automation.takeScreenshot() ?: return
+        saveShot(bitmap, name)
+    }
+
+    private fun saveShot(bitmap: Bitmap, name: String) {
         val file = File(rule.activity.filesDir, "screenshots/$name.png")
         file.parentFile?.mkdirs()
         file.outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }

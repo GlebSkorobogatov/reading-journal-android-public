@@ -269,7 +269,7 @@ internal fun JournalChrome(
                                             contentAlignment = Alignment.Center) {
                                             CompositionLocalProvider(LocalContentColor provides
                                                 if (selected) colors.accent else colors.textSecondary) {
-                                                LineIcon(label)
+                                                NavigationTabIcon(label)
                                             }
                                         }
                                     }

@@ -14,9 +14,27 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.platform.testTag
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
+
+/** The floating tabs share a dedicated size and inherit their selected/unselected tint. */
+@Composable
+internal fun NavigationTabIcon(name: String) {
+    val resource = when (name) {
+        "Читаю сейчас" -> R.drawable.ic_nav_reading
+        "Статистика" -> R.drawable.ic_nav_statistics
+        "Библиотека" -> R.drawable.ic_nav_library
+        else -> return LineIcon(name)
+    }
+    Icon(
+        painterResource(resource),
+        contentDescription = null,
+        modifier = Modifier.size(Metric.navIconSize).testTag("nav-icon-$name"),
+        tint = LocalContentColor.current,
+    )
+}
 
 /** Original line drawings on one 24-unit grid; labels belong to the parent control. */
 @Composable
