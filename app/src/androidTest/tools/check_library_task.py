@@ -219,13 +219,27 @@ def check_task(device):
     print(f"ActivityManager killed PID {old_pid} with task {old_task} in Recents", flush=True)
     device.launch()
     device.node("Библиотека")
-    device.until("scroll position not restored", lambda: device.covers() == before)
+    restored = device.until("scroll position not restored",
+                            lambda: nodes if device.covers(nodes := device.nodes()) == before else None)
     new_pid = device.pid()
     assert new_pid and new_pid != old_pid
     assert device.task() == old_task
     device.screenshot("audit-task-after-kill")
 
-    device.shell("input", "swipe", x, str(height // 4), x, str(height * 3 // 4), "600")
+    # Choose the gap between cards. On slow emulators a swipe starting on a card
+    # can arrive as a tap while the resumed activity is drawing its first frames.
+    cards = []
+    for node in restored:
+        if node.get("clickable") != "true" or node.get("package") != PACKAGE:
+            continue
+        left, top, right, bottom = bounds(node)
+        if any(left <= cover_left and top <= cover_top and right >= cover_right and bottom >= cover_bottom
+               for _, (cover_left, cover_top, cover_right, cover_bottom) in before):
+            cards.append((top, bottom))
+    (_, upper_bottom), (lower_top, _) = sorted(cards)[:2]
+    assert upper_bottom < lower_top, "visible cards must have a gap"
+    gap = (upper_bottom + lower_top) // 2
+    device.shell("input", "swipe", x, str(gap), x, str(min(height * 3 // 4, gap + height // 2)), "400")
     device.node("5 из 96 книг")
     assert device.edit().get("text") == "2"
     device.node("✓ Читаю")
