@@ -254,11 +254,14 @@ private fun LibraryPopup(
     val density = LocalDensity.current
     val space = LocalLibraryPopupSpace.current
     val top = WindowInsets.safeDrawing.getTop(density)
-    val bottom = maxOf(WindowInsets.safeDrawing.getBottom(density), WindowInsets.ime.getBottom(density))
+    val keyboard = WindowInsets.ime.getBottom(density)
+    val navigation = WindowInsets.navigationBars.getBottom(density)
+    // JournalChrome already applies IME padding to the viewport containing this anchor.
+    val bottom = with(density) { space.height.roundToPx() } - (navigation - keyboard).coerceAtLeast(0)
     val margin = with(density) { Space.sm.roundToPx() }
     val positioner = remember(top, bottom, margin) { LibraryPopupPosition(top, bottom, margin) }
     val colors = LocalJournalColors.current
-    val usableHeight = (space.height - with(density) { (top + bottom).toDp() } - Space.md).coerceAtLeast(64.dp)
+    val usableHeight = with(density) { (bottom - top - 2 * margin).toDp() }.coerceAtLeast(Metric.touch)
     Popup(positioner, onDismissRequest = onDismiss, properties = PopupProperties(focusable = true)) {
         val keyboard = LocalSoftwareKeyboardController.current
         Surface(
@@ -290,7 +293,7 @@ private class LibraryPopupPosition(val top: Int, val bottom: Int, val margin: In
         val width = popupContentSize.width
         val height = popupContentSize.height
         val maxX = (windowSize.width - width - margin).coerceAtLeast(margin)
-        val maxY = (windowSize.height - bottom - height - margin).coerceAtLeast(top + margin)
+        val maxY = (minOf(windowSize.height, bottom) - height - margin).coerceAtLeast(top + margin)
         val end = if (layoutDirection == LayoutDirection.Ltr) anchorBounds.right - width else anchorBounds.left
         val below = anchorBounds.bottom + margin
         val above = anchorBounds.top - height - margin
