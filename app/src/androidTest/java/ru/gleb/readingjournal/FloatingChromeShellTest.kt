@@ -244,7 +244,7 @@ class FloatingChromeShellTest {
         assertEquals(initial.height, during.height, 1f)
         assertTrue(during.left > initial.left + 1f)
         rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
-        rule.onNodeWithText("Библиотека · UI-03").assertIsDisplayed()
+        rule.onNodeWithTag("library-search").assertIsDisplayed()
         rule.onNode(hasContentDescription("Библиотека") and hasClickAction()).assertIsSelected()
     }
 

@@ -53,8 +53,11 @@ class Decisions(unittest.TestCase):
                 ci.validate_policy(p)
 
     def test_future_task_floor_cannot_decrease(self):
-        previous = copy.deepcopy(POLICY);previous['minimum_compose'] = 12
-        with self.assertRaises(ValueError):ci.validate_policy(POLICY, previous)
+        for key in ('minimum_jvm', 'minimum_compose'):
+            previous = copy.deepcopy(POLICY)
+            previous[key] = POLICY[key] + 1
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                ci.validate_policy(POLICY, previous)
 
     def test_full_gate_rejects_skips_failures_cancellation_and_missing_jobs(self):
         success = {k: {'result': 'success'} for k in ['checks', 'build', 'compose']}

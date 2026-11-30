@@ -24,6 +24,7 @@ import androidx.compose.foundation.pager.PagerSnapDistance
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -50,6 +51,7 @@ import ru.gleb.readingjournal.demo.DemoScenario
 import ru.gleb.readingjournal.demo.ReadingDemoUi
 import ru.gleb.readingjournal.demo.ReadingDemoViewModel
 import ru.gleb.readingjournal.ui.overview.*
+import ru.gleb.readingjournal.ui.library.*
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import ru.gleb.readingjournal.ui.designsystem.*
@@ -71,6 +73,8 @@ private const val RecordRoute = "RecordReading/{bookId}/{cycleId}"
 fun JournalApp(model: ShellViewModel = viewModel(), demo: ReadingDemoViewModel = viewModel()) {
     val state = model.state.collectAsStateWithLifecycle()
     val overview = demo.state.collectAsStateWithLifecycle()
+    val libraryModel: LibraryViewModel = viewModel()
+    val library = libraryModel.state.collectAsStateWithLifecycle()
     JournalTheme(state.value.theme) {
         val dark = LocalJournalDark.current
         val activity = LocalActivity.current as? androidx.activity.ComponentActivity
@@ -81,7 +85,7 @@ fun JournalApp(model: ShellViewModel = viewModel(), demo: ReadingDemoViewModel =
                 navigationBarStyle = if (dark) SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
                     else SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT))
         }
-        JournalShell(state, model::selectTheme, overview, demo::onAction, model)
+        JournalShell(state, model::selectTheme, overview, demo::onAction, library, libraryModel::onAction, model)
     }
 }
 @Composable
@@ -90,6 +94,8 @@ private fun JournalShell(
     onTheme: (ThemeMode) -> Unit,
     overview: State<ReadingDemoUi>,
     onDemoAction: (DemoAction) -> Unit,
+    library: State<LibraryState>,
+    onLibraryAction: (LibraryAction) -> Unit,
     shell: ShellViewModel,
 ) {
     val nav = rememberNavController()
@@ -118,10 +124,10 @@ private fun JournalShell(
                     Box(Modifier.fillMaxSize().then(underlay).focusProperties {
                         onEnter = { if (settingsOpen) cancelFocusChange() }
                     }.focusGroup()) {
-                        RootPager(nav, overview, onDemoAction, shell, active = !settingsOpen,
+                        RootPager(nav, overview, onDemoAction, library, onLibraryAction, shell, active = !settingsOpen,
                             onOpenSettings = { settingsNav.navigate(SettingsRoute) { launchSingleTop = true } })
                     }
-                    SettingsNavigation(settingsNav, state, onTheme, overview, onDemoAction)
+                    SettingsNavigation(settingsNav, state, onTheme, overview, onDemoAction, library, onLibraryAction)
                 }
             }
             StatisticsDestination.entries.forEach { destination -> composable(destination.route) {
@@ -138,7 +144,24 @@ private fun JournalShell(
                 val bookId = BookId(requireNotNull(page.arguments?.getString("bookId")))
                 val book = overview.value.reading.books.firstOrNull { it.id == bookId }
                 ShellPage("Книга", onAction = { nav.popBackStack() }) {
-                    FuturePage(book?.title ?: "Книга недоступна", book?.author)
+                    val libraryBook = library.value.books.firstOrNull { it.id == bookId }
+                    if (libraryBook != null) {
+                        Box(Modifier.fillMaxSize().testTag("library-reading-${bookId.value}")) {
+                            FuturePage("Чтение", "${libraryBook.title}\n${libraryBook.author}")
+                        }
+                    } else {
+                        FuturePage(book?.title ?: "Книга недоступна", book?.author)
+                    }
+                }
+            }
+            composable("AddBook") {
+                ShellPage("Добавить книгу", onAction = { nav.popBackStack() }) {
+                    FuturePage("Форма добавления · UI-05")
+                }
+            }
+            composable("ManageTags") {
+                ShellPage("Управление тегами", onAction = { nav.popBackStack() }) {
+                    FuturePage("Управление тегами · UI-06")
                 }
             }
             composable(RecordRoute, arguments = listOf(
@@ -165,6 +188,8 @@ private fun SettingsNavigation(
     onTheme: (ThemeMode) -> Unit,
     overview: State<ReadingDemoUi>,
     onDemoAction: (DemoAction) -> Unit,
+    library: State<LibraryState>,
+    onLibraryAction: (LibraryAction) -> Unit,
 ) {
     NavHost(nav, SettingsUnderlayRoute, Modifier.fillMaxSize().clipToBounds(),
         enterTransition = {
@@ -229,6 +254,10 @@ private fun SettingsNavigation(
                             JournalChip(scenario.title, overview.value.scenario == scenario,
                                 { onDemoAction(DemoAction.SelectScenario(scenario)) }, Modifier.fillMaxWidth())
                         }
+                        LibraryScenario.entries.forEach { scenario ->
+                            JournalChip(scenario.label, library.value.scenario == scenario,
+                                { onLibraryAction(LibraryAction.Scenario(scenario)) }, Modifier.fillMaxWidth())
+                        }
                     }
                 }
             }
@@ -254,6 +283,8 @@ private fun RootPager(
     nav: androidx.navigation.NavHostController,
     overview: State<ReadingDemoUi>,
     onDemoAction: (DemoAction) -> Unit,
+    library: State<LibraryState>,
+    onLibraryAction: (LibraryAction) -> Unit,
     shell: ShellViewModel,
     active: Boolean,
     onOpenSettings: () -> Unit,
@@ -283,6 +314,15 @@ private fun RootPager(
     val scope = rememberCoroutineScope()
     val readingScroll = rememberLazyListState()
     val statisticsScroll = rememberScrollState()
+    val libraryScroll = rememberLazyGridState()
+    val reset = library.value.scrollReset
+    var handledLibraryReset by remember { mutableIntStateOf(reset) }
+    LaunchedEffect(reset) {
+        if (reset != handledLibraryReset) {
+            libraryScroll.requestScrollToItem(0)
+            handledLibraryReset = reset
+        }
+    }
     // No bounce, and the release keeps the finger's velocity. A fixed-duration tween ignored it,
     // so a short flick and a long drag finished in the same 350 ms and felt stuck.
     val pageSpring = remember {
@@ -342,7 +382,12 @@ private fun RootPager(
                         onStepPeriod = { onDemoAction(DemoAction.StepPeriod(it)) },
                         onOpen = { nav.navigate(it.route) { launchSingleTop = true } },
                     )
-                    RootTab.LIBRARY -> FuturePage("Библиотека · UI-03")
+                    RootTab.LIBRARY -> LibraryScreen(
+                        library.value, libraryScroll, onLibraryAction,
+                        onOpenBook = { id -> nav.navigate(bookPath(id)) { launchSingleTop = true } },
+                        onAdd = { nav.navigate("AddBook") { launchSingleTop = true } },
+                        onManageTags = { nav.navigate("ManageTags") { launchSingleTop = true } },
+                    )
                 }
             }
         }

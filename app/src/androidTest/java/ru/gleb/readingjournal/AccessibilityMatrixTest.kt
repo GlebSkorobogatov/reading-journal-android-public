@@ -22,7 +22,7 @@ class AccessibilityMatrixTest {
                     systemFontScale(fontScale)
                     rule.waitUntil(30_000) { abs(rule.activity.resources.configuration.fontScale - fontScale) < 0.01f }
                     rule.onNode(hasContentDescription("Библиотека") and hasClickAction()).performClick()
-                    rule.onNodeWithText("Библиотека · UI-03").assertIsDisplayed()
+                    rule.onNodeWithTag("library-search").assertIsDisplayed()
                     rule.onNodeWithContentDescription("Настройки").performClick()
                     rule.onNode(hasText(theme.label, substring = true) and hasClickAction()).performScrollTo().performClick()
                     rule.onNodeWithText("Каталог компонентов · debug").performScrollTo().performClick()
