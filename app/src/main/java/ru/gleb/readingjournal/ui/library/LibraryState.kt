@@ -82,6 +82,7 @@ internal data class LibraryState(
     val undoOrder: List<BookId>? = null,
     val menu: LibraryMenu? = null,
     val scrollReset: Int = 0,
+    val searchReset: Int = 0,
 ) {
     val canReorder: Boolean get() = sort.key == LibrarySortKey.MANUAL && !filters.active
     val visibleBooks: List<LibraryBook> = sortBooks(filterBooks(books, filters), sort, manualOrder)

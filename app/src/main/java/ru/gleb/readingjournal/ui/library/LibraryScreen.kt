@@ -160,8 +160,10 @@ internal fun LibraryScreen(
                 verticalArrangement = Arrangement.spacedBy(Space.md),
             ) {
                 item(key = "library-header-search", span = { GridItemSpan(maxLineSpan) }) {
-                    LibrarySearch(state.filters.query, { onAction(LibraryAction.Search(it)) },
-                        { focus.clearFocus(); onAdd() }, Modifier.fillMaxWidth().padding(top = chrome.top + Space.lg))
+                    key(state.searchReset) {
+                        LibrarySearch(state.filters.query, { onAction(LibraryAction.Search(it)) },
+                            { focus.clearFocus(); onAdd() }, Modifier.fillMaxWidth().padding(top = chrome.top + Space.lg))
+                    }
                 }
                 item(key = "library-header-status", span = { GridItemSpan(maxLineSpan) }) {
                     LibraryStatuses(state.filters.status, { onAction(LibraryAction.Status(it)) })
@@ -169,9 +171,16 @@ internal fun LibraryScreen(
                 item(key = "library-header-toolbar", span = { GridItemSpan(maxLineSpan) }) {
                     LibraryToolbar(state, onAction, onLayout = { layout ->
                         if (layout != state.layout) {
-                            val anchor = scroll.layoutInfo.visibleItemsInfo.firstOrNull { it.key in bookLookup }
-                            if (anchor != null && scroll.firstVisibleItemIndex >= HeaderCount) {
-                                val index = books.indexOfFirst { bookKey(it.id) == anchor.key }
+                            val first = scroll.firstVisibleItemIndex
+                            if (first < HeaderCount) {
+                                // The headers are shared by both layouts. Keeping the partly visible
+                                // header keeps the first book in view without moving the toolbar.
+                                scroll.requestScrollToItem(first, scroll.firstVisibleItemScrollOffset)
+                            } else {
+                                val firstBook = scroll.layoutInfo.visibleItemsInfo.firstOrNull {
+                                    it.key in bookLookup && it.offset.y + it.size.height > 0
+                                }
+                                val index = books.indexOfFirst { bookKey(it.id) == firstBook?.key }
                                 if (index >= 0) scroll.requestScrollToItem(HeaderCount + index)
                             }
                             onAction(LibraryAction.Layout(layout))

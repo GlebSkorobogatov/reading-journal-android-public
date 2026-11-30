@@ -33,6 +33,7 @@ app/src/androidTest/java/ru/gleb/readingjournal/RootPagerTest.kt
 app/src/androidTest/java/ru/gleb/readingjournal/ShellPolishTest.kt
 app/src/androidTest/java/ru/gleb/readingjournal/ShellTest.kt
 app/src/androidTest/java/ru/gleb/readingjournal/SystemThemeTest.kt
+app/src/androidTest/tools/check_library_task.py
 app/src/debug/AndroidManifest.xml
 app/src/debug/java/ru/gleb/readingjournal/testing/PreviewHostActivity.kt
 app/src/main/AndroidManifest.xml

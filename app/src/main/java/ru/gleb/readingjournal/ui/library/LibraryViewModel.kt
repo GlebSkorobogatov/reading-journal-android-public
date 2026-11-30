@@ -86,7 +86,9 @@ internal class LibraryViewModel(application: Application, saved: SavedStateHandl
             )
             is LibraryAction.SearchTags -> before.withTags { it.copy(query = action.text) }
             is LibraryAction.ToggleTag -> before.withTags { it.copy(draft = it.draft.toggle(action.id)) }
-            is LibraryAction.MatchTags -> before.withTags { it.copy(draft = it.draft.copy(match = action.match)) }
+            is LibraryAction.MatchTags -> before.withTags {
+                if (it.draft.withoutTags) it else it.copy(draft = it.draft.copy(match = action.match))
+            }
             LibraryAction.ToggleWithoutTags -> before.withTags { it.copy(draft = it.draft.toggleWithoutTags()) }
             LibraryAction.ResetTags -> before.withTags {
                 it.copy(draft = it.draft.copy(ids = emptySet(), withoutTags = false))
@@ -120,7 +122,12 @@ internal class LibraryViewModel(application: Application, saved: SavedStateHandl
             }
         }
         val reset = before.filters != after.filters || before.sort != after.sort || before.scenario != after.scenario
-        mutable.value = if (reset) after.copy(scrollReset = before.scrollReset + 1) else after
+        // Typing comes from the editor. Clearing all filters or changing fixtures starts a new editor.
+        val resetSearch = action !is LibraryAction.Search && before.filters.query != after.filters.query
+        mutable.value = after.copy(
+            scrollReset = before.scrollReset + if (reset) 1 else 0,
+            searchReset = before.searchReset + if (resetSearch) 1 else 0,
+        )
     }
 
     private fun loadManualOrder() = reconcileManualOrder(

@@ -10,6 +10,9 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.OutlinedTextField
@@ -17,6 +20,10 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -57,7 +64,8 @@ internal fun LibrarySearch(
     modifier: Modifier = Modifier,
 ) {
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalAlignment = Alignment.CenterVertically) {
-        LibraryField(query, onSearch, "Название или автор", "library-search", Modifier.weight(1f))
+        LibraryField(query, onSearch, "Название или автор", "library-search", Modifier.weight(1f),
+            canClear = true)
         val colors = LocalJournalColors.current
         Surface(color = colors.surface, shape = JournalShape.control, border = BorderStroke(Metric.border, colors.outline)) {
             JournalIconButton("Добавить книгу", onAdd) { LibraryIcon(LibraryGlyph.ADD) }
@@ -72,17 +80,30 @@ private fun LibraryField(
     label: String,
     tag: String,
     modifier: Modifier = Modifier,
-    showKeyboardOnFocus: Boolean = true,
+    canClear: Boolean = false,
 ) {
+    val editor = remember { TextFieldState(value) }
+    val onEdit by rememberUpdatedState(onChange)
+    LaunchedEffect(editor) {
+        snapshotFlow { editor.text.toString() }.collect { onEdit(it) }
+    }
     val colors = LocalJournalColors.current
     OutlinedTextField(
-        value = value, onValueChange = onChange,
+        state = editor,
         modifier = modifier.testTag(tag).heightIn(min = Metric.touch),
         label = { Text(label, style = JournalType.secondary) },
         shape = JournalShape.control,
         textStyle = JournalType.body,
-        singleLine = true,
-        keyboardOptions = KeyboardOptions(showKeyboardOnFocus = showKeyboardOnFocus),
+        lineLimits = TextFieldLineLimits.SingleLine,
+        // State-based fields can restore focus without starting a software keyboard.
+        keyboardOptions = KeyboardOptions(showKeyboardOnFocus = false),
+        trailingIcon = if (canClear && editor.text.isNotEmpty()) {
+            {
+                JournalIconButton("Очистить поиск", { editor.setTextAndPlaceCursorAtEnd("") }) {
+                    LibraryIcon(LibraryGlyph.CLEAR)
+                }
+            }
+        } else null,
         colors = OutlinedTextFieldDefaults.colors(
             focusedBorderColor = colors.accent, unfocusedBorderColor = colors.outlineStrong,
             focusedContainerColor = colors.surface, unfocusedContainerColor = colors.surface,
@@ -180,8 +201,7 @@ internal fun LibraryToolbar(
                         confirmation = "Показать ${booksCount(filterBooks(state.books, state.filters.copy(tags = menu.draft)).size, accusative = true)}",
                         onApply = { onAction(LibraryAction.ApplyMenu) }) {
                         LibraryField(menu.query, { onAction(LibraryAction.SearchTags(it)) },
-                            "Поиск тегов", "library-tag-search", Modifier.fillMaxWidth(),
-                            showKeyboardOnFocus = false)
+                            "Поиск тегов", "library-tag-search", Modifier.fillMaxWidth())
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.sm),
                             verticalArrangement = Arrangement.spacedBy(Space.sm)) {
                             JournalChip("Без тегов", menu.draft.withoutTags, { onAction(LibraryAction.ToggleWithoutTags) })
@@ -193,7 +213,8 @@ internal fun LibraryToolbar(
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.sm),
                             verticalArrangement = Arrangement.spacedBy(Space.sm)) {
                             TagMatch.entries.forEach { option ->
-                                JournalChip(option.label, menu.draft.match == option, { onAction(LibraryAction.MatchTags(option)) })
+                                JournalChip(option.label, menu.draft.match == option,
+                                    { onAction(LibraryAction.MatchTags(option)) }, enabled = !menu.draft.withoutTags)
                             }
                         }
                         FlowRow {
@@ -231,6 +252,9 @@ internal fun LibraryToolbar(
                     }
                 }
             }
+        }
+        if (state.sort.key == LibrarySortKey.MANUAL && state.filters.active) {
+            Text("Для перестановки сбрось поиск и фильтры", style = JournalType.caption, color = colors.textSecondary)
         }
         if (state.filters.active && (state.books.isEmpty() || state.visibleBooks.isNotEmpty())) {
             JournalButton("Сбросить всё", { onAction(LibraryAction.ResetAll) }, kind = ButtonKind.TEXT)
@@ -306,7 +330,7 @@ private class LibraryPopupPosition(val top: Int, val bottom: Int, val margin: In
     }
 }
 
-internal enum class LibraryGlyph { ADD, TAG, SORT, GRID, LIST, SEARCH }
+internal enum class LibraryGlyph { ADD, CLEAR, TAG, SORT, GRID, LIST, SEARCH }
 
 @Composable
 internal fun LibraryIcon(glyph: LibraryGlyph, active: Boolean = false) {
@@ -322,6 +346,7 @@ internal fun LibraryIcon(glyph: LibraryGlyph, active: Boolean = false) {
             }
             when (glyph) {
                 LibraryGlyph.ADD -> { line(5f, 12f, 19f, 12f); line(12f, 5f, 12f, 19f) }
+                LibraryGlyph.CLEAR -> { line(6f, 6f, 18f, 18f); line(18f, 6f, 6f, 18f) }
                 LibraryGlyph.SEARCH -> {
                     drawCircle(color, 6f, Offset(10f, 10f), style = outline)
                     line(14.5f, 14.5f, 20f, 20f)

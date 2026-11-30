@@ -8,17 +8,24 @@ import android.content.res.Configuration
 import androidx.core.content.edit
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.ViewModelProvider
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 import ru.gleb.readingjournal.app.MainActivity
+import ru.gleb.readingjournal.ui.library.LibraryAction
+import ru.gleb.readingjournal.ui.library.LibraryViewModel
+import ru.gleb.readingjournal.ui.library.TagMatch
 import java.io.File
 import android.os.ParcelFileDescriptor
 import kotlin.math.abs
@@ -51,6 +58,131 @@ class LibraryTest {
         control("Сетка").performClick().assertIsSelected()
         assertEquals(first.left, bounds(book(1)).left, 1f)
         book(1).assertIsDisplayed()
+    }
+
+    @Test fun partialScrollKeepsTheSameEditionAndOffsetWhenSwitchingModes() {
+        open()
+        query("Голоса воды")
+        assertEquals("2 из 24 книг", count())
+        val start = bounds(book(3)).top
+        val offset = 64f * rule.density.density
+        scroll().performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, offset) }
+        val before = bounds(book(3))
+        assertTrue("Switch from a partially scrolled library", start - before.top >= offset - 2f)
+        control("Список").assertIsDisplayed()
+        // These editions have the same visible title and author. Their lazy item keys differ.
+        assertTrue(bounds(book(3)).left < bounds(book(8)).left)
+        capture("audit-04-anchor-grid")
+        control("Список").performTouchInput { click() }
+        control("Список").assertIsSelected()
+        assertEquals(before.top, bounds(book(3)).top, 2f)
+        assertTrue(bounds(book(3)).top < bounds(book(8)).top)
+        capture("audit-05-anchor-list")
+        control("Сетка").performTouchInput { click() }
+        control("Сетка").assertIsSelected()
+        assertEquals(before.top, bounds(book(3)).top, 2f)
+        assertTrue(bounds(book(3)).left < bounds(book(8)).left)
+    }
+
+    @Test fun noTagsDisablesBothMatchModesAndTheViewModelRejectsChanges() {
+        open()
+        control("Теги").performClick()
+        choose("Все теги")
+        choose("Без тегов")
+        val any = rule.onNodeWithText("Любой тег").performScrollTo()
+        val all = rule.onNodeWithText("✓ Все теги").performScrollTo()
+        any.assertIsNotEnabled()
+        all.assertIsNotEnabled().assertIsSelected()
+        val model = ViewModelProvider(rule.activity)[LibraryViewModel::class.java]
+        rule.runOnIdle { model.onAction(LibraryAction.MatchTags(TagMatch.ANY)) }
+        all.assertIsSelected()
+        any.assertIsNotSelected()
+        capture("audit-01-no-tags")
+        choose("Природа")
+        any.assertIsEnabled()
+        all.assertIsEnabled().assertIsSelected()
+    }
+
+    @Test fun manualReorderExplanationAppearsOnlyWhileManualOrderIsFiltered() {
+        open()
+        val hint = rule.onNodeWithText("Для перестановки сбрось поиск и фильтры")
+        query("атлас")
+        hint.assertDoesNotExist()
+        query("")
+        sorting("Ручной порядок")
+        hint.assertDoesNotExist()
+        query("атлас")
+        hint.assertIsDisplayed()
+        control("Очистить поиск").performClick()
+        hint.assertDoesNotExist()
+        rule.onNodeWithTag("library-status-READING").performClick()
+        hint.assertIsDisplayed()
+        capture("audit-02-manual-filtered")
+        rule.onNodeWithText("Сбросить всё").performClick()
+        hint.assertDoesNotExist()
+        assertEquals("24 книги", count())
+    }
+
+    @Test fun clearingSearchKeepsStatusTagsLayoutSortingAndCustomOrder() {
+        open()
+        control("Список").performClick()
+        sorting("Ручной порядок")
+        drag(1, 2)
+        assertTrue(bounds(book(2)).top < bounds(book(1)).top)
+        rule.onNodeWithTag("library-status-READING").performClick()
+        control("Теги").performClick()
+        choose("Природа")
+        rule.onNodeWithText("Показать 2 книги").performClick()
+        query("атлас")
+        assertEquals("1 из 24 книг", count())
+        val clear = control("Очистить поиск")
+        clear.assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp)
+        capture("audit-03-clear-search")
+        clear.performTouchInput { click() }
+        clear.assertDoesNotExist()
+        assertEquals("2 из 24 книг", count())
+        rule.onNodeWithTag("library-status-READING").assertIsSelected()
+        control("Теги").assert(hasStateDescription("Выбрано тегов: 1"))
+        control("Сортировка").assert(hasStateDescription("Ручной порядок"))
+        control("Список").assertIsSelected()
+        rule.onNodeWithText("Сбросить всё").performClick()
+        assertTrue(bounds(book(2)).top < bounds(book(1)).top)
+    }
+
+    @Test fun focusRestorationKeepsImeClosedAndTappingStillAllowsInput() {
+        open()
+        val search = rule.onNodeWithTag("library-search")
+        search.performTouchInput { click() }
+        waitForIme(true)
+        search.performTextInput("атлас")
+        assertEquals("1 из 24 книг", count())
+        back()
+        waitForIme(false)
+        rule.activityRule.scenario.recreate()
+        search.assertIsDisplayed().assertTextContains("атлас")
+        search.performSemanticsAction(SemanticsActions.RequestFocus)
+        search.assertIsFocused()
+        // Settings and the OS may deliver focus separately from Compose idle.
+        InstrumentationRegistry.getInstrumentation().uiAutomation.waitForIdle(300, 15_000)
+        assertFalse("Restoring editor focus must not show the IME", imeVisible())
+        capture("audit-06-ime-restored")
+        search.performTouchInput { click() }
+        waitForIme(true)
+        search.performTextInput("x")
+        rule.onNodeWithText("Книги не найдены").assertIsDisplayed()
+        back()
+        waitForIme(false)
+    }
+
+    private fun waitForIme(visible: Boolean) = rule.waitUntil(15_000) { imeVisible() == visible }
+
+    private fun imeVisible(): Boolean {
+        var visible = false
+        rule.runOnUiThread {
+            visible = ViewCompat.getRootWindowInsets(rule.activity.window.decorView)
+                ?.isVisible(WindowInsetsCompat.Type.ime()) == true
+        }
+        return visible
     }
 
     @Test fun titleAndAuthorSearchAreLiveAndNoResultsCanBeReset() {
