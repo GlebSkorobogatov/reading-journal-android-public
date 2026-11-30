@@ -2,7 +2,7 @@
 
 Редакция 2.1 · REV-02 · 23 ноября 2026 г.
 
-**Статус:** REV-02 **ACCEPTED / MERGED**. UI-02 принят владельцем 27 ноября 2026 г. (сборка `63fea51ff8f5f8e32ba3b1dfc1fca0165ccca57e`, A55 14/14 PASS) и объединён через [PR №7](https://github.com/GlebSkorobogatov/reading-journal-android-public/pull/7), main `56341fbcb97f932b7c53e7e6982b9934453fb19a`. UI-02.1 **ACCEPTED / MERGED**, база UI-03 `5812d6897ed828a2f484b5068111c9669ed856a9`. UI-03 разрешён владельцем, приёмка впереди.
+**Статус:** REV-02 **ACCEPTED / MERGED**. UI-02 принят владельцем 27 ноября 2026 г. (сборка `63fea51ff8f5f8e32ba3b1dfc1fca0165ccca57e`, A55 14/14 PASS) и объединён через [PR №7](https://github.com/GlebSkorobogatov/reading-journal-android-public/pull/7), main `56341fbcb97f932b7c53e7e6982b9934453fb19a`. UI-02.1 **ACCEPTED / MERGED**, база UI-03 `5812d6897ed828a2f484b5068111c9669ed856a9`. UI-03 прошёл ручную приёмку на Galaxy A55 (9/9 PASS) и повторный независимый аудит (PASS). Владелец разрешил Full CI.
 
 ## 0. План, а не результаты
 
@@ -14,7 +14,7 @@ JVM — чистые правила и независимые оракулы д�
 
 Fixed Clock/ZoneProvider; UTC/Asia/Yekaterinburg/Europe/Berlin, полночь, DST29.03/25.10.2026, 29.02.2024, границы недели/месяца/года. Только синтетические БД/книги/копии, фиксированный seed/locale/fontScale/плотность/источник SHA. Независимый expected не вызывает production calculator. Для UI пусто/много/0/историческое неизвестное/ошибка/успех/keyboard/scroll, обе темы и системная смена; fontScale1.0/1.3/1.5/2.0, поворот, reduced motion/TalkBack. Preview/эмулятор не заменяют A55.
 
-DOC/REPO/UI-01 и REV-01 пройдены. Принятый main после FIX-01 — `5ea3f797f42ee1576655871756b7adf33c62c734`; REV-02 объединён, текущая база UI-02 — `52bf62914dcdddd95cc60aaf3a2369efaff9d3fd`. PR №2 и PR №4 не приняты/не объединены. PR №4 на 8a5b2e0 имеет Quick/Full PASS, 22 JVM и 34 Android на каждой API26/35/36, READY FOR MANUAL ACCEPTANCE/A55 NOT RUN; это результаты прежней структуры, не тесты REV-02. UI-02 принят владельцем 27 ноября 2026 г., 14/14 PASS на Samsung Galaxy A55. UI-03 разрешён владельцем, приёмка впереди. UI-READY/ FUNCTIONAL-READY/ PERSONAL-READY и 13 F-задач сохраняются; F-06/F-07 отменены.
+DOC/REPO/UI-01 и REV-01 пройдены. Принятый main после FIX-01 — `5ea3f797f42ee1576655871756b7adf33c62c734`; REV-02 объединён, текущая база UI-02 — `52bf62914dcdddd95cc60aaf3a2369efaff9d3fd`. PR №2 и PR №4 не приняты/не объединены. PR №4 на 8a5b2e0 имеет Quick/Full PASS, 22 JVM и 34 Android на каждой API26/35/36, READY FOR MANUAL ACCEPTANCE/A55 NOT RUN; это результаты прежней структуры, не тесты REV-02. UI-02 принят владельцем 27 ноября 2026 г., 14/14 PASS на Samsung Galaxy A55. UI-03 прошёл ручную приёмку на Galaxy A55 (9/9 PASS) и повторный независимый аудит (PASS). Владелец разрешил Full CI. UI-READY/ FUNCTIONAL-READY/ PERSONAL-READY и 13 F-задач сохраняются; F-06/F-07 отменены.
 
 ## 2. Сохранённые AC и отменённые проверки
 
