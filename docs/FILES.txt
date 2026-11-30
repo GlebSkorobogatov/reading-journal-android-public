@@ -2,6 +2,7 @@
 .github/ci-policy.json
 .github/scripts/ci_plan.py
 .github/scripts/full_gate.py
+.github/scripts/run_android_instrumentation.py
 .github/scripts/test_ci.py
 .github/scripts/verify_docs.py
 .github/scripts/verify_test_results.py
@@ -23,6 +24,7 @@ app/src/androidTest/java/ru/gleb/readingjournal/FloatingChromeScaleTest.kt
 app/src/androidTest/java/ru/gleb/readingjournal/FloatingChromeShellTest.kt
 app/src/androidTest/java/ru/gleb/readingjournal/FloatingChromeTest.kt
 app/src/androidTest/java/ru/gleb/readingjournal/LibraryTest.kt
+app/src/androidTest/java/ru/gleb/readingjournal/LibraryTestTrace.kt
 app/src/androidTest/java/ru/gleb/readingjournal/LifecycleLayoutTest.kt
 app/src/androidTest/java/ru/gleb/readingjournal/OverviewEvidenceTest.kt
 app/src/androidTest/java/ru/gleb/readingjournal/OverviewTest.kt

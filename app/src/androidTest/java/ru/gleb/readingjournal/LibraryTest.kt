@@ -11,6 +11,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.lifecycle.Lifecycle
@@ -18,6 +19,8 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
+import androidx.test.runner.lifecycle.ActivityLifecycleCallback
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Rule
@@ -153,29 +156,71 @@ class LibraryTest {
         assertTrue(bounds(book(2)).top < bounds(book(1)).top)
     }
 
-    @Test fun focusRestorationKeepsImeClosedAndTappingStillAllowsInput() {
-        open()
+    @Test fun focusRestorationKeepsImeClosedAndTappingStillAllowsInput() = LibraryTestTrace("focus-restore").use { trace ->
+        trace.step("open library") { open() }
         val search = rule.onNodeWithTag("library-search")
-        search.performTouchInput { click() }
-        waitForIme(true)
-        search.performTextInput("атлас")
-        assertEquals("1 из 24 книг", count())
-        back()
-        waitForIme(false)
-        rule.activityRule.scenario.recreate()
-        search.assertIsDisplayed().assertTextContains("атлас")
-        search.performSemanticsAction(SemanticsActions.RequestFocus)
-        search.assertIsFocused()
+        trace.step("show IME and enter initial query") {
+            search.performTouchInput { click() }
+            waitForIme(true)
+            search.performTextInput("атлас")
+            assertEquals("1 из 24 книг", count())
+        }
+        trace.shell("input keyevent KEYCODE_BACK")
+        trace.step("wait for IME to hide") { waitForIme(false) }
+        trace.step("recreate Activity and restore focus") {
+            rule.activityRule.scenario.recreate()
+            search.assertIsDisplayed().assertTextContains("атлас")
+            search.performSemanticsAction(SemanticsActions.RequestFocus)
+            search.assertIsFocused()
+        }
         // Settings and the OS may deliver focus separately from Compose idle.
-        InstrumentationRegistry.getInstrumentation().uiAutomation.waitForIdle(300, 15_000)
-        assertFalse("Restoring editor focus must not show the IME", imeVisible())
-        capture("audit-06-ime-restored")
-        search.performTouchInput { click() }
-        waitForIme(true)
-        search.performTextInput("x")
-        rule.onNodeWithText("Книги не найдены").assertIsDisplayed()
-        back()
-        waitForIme(false)
+        trace.step("wait for stable restored window") {
+            InstrumentationRegistry.getInstrumentation().uiAutomation.waitForIdle(300, 15_000)
+            assertFalse("Restoring editor focus must not show the IME", imeVisible())
+        }
+        trace.capture("audit-06-ime-restored")
+        trace.step("tap restored editor and wait for IME") {
+            search.performTouchInput { click() }
+            waitForIme(true)
+        }
+        try {
+            trace.step("type x into restored editor") { search.performTextInput("x") }
+            trace.step("check empty results with IME open") { rule.onNodeWithText("Книги не найдены").assertIsDisplayed() }
+        } catch (failure: Throwable) {
+            runCatching { trace.capture("focus-restore-failure") }.exceptionOrNull()?.let(failure::addSuppressed)
+            runCatching { recordSearchState(trace) }.exceptionOrNull()?.let(failure::addSuppressed)
+            throw failure
+        }
+        recordSearchState(trace)
+        trace.shell("input keyevent KEYCODE_BACK")
+        trace.step("wait for IME to hide after editing") { waitForIme(false) }
+    }
+
+    private fun recordSearchState(trace: LibraryTestTrace) = trace.step("read search diagnostics") {
+        val windowState = rule.runOnUiThread {
+            val activity = rule.activity
+            val decor = activity.window.decorView
+            val insets = ViewCompat.getRootWindowInsets(decor)
+            val model = ViewModelProvider(activity)[LibraryViewModel::class.java].state.value
+            "api=${android.os.Build.VERSION.SDK_INT} " +
+                "window=${decor.width}x${decor.height}px density=${activity.resources.displayMetrics.density} " +
+                "imeVisible=${insets?.isVisible(WindowInsetsCompat.Type.ime())} " +
+                "ime=${insets?.getInsets(WindowInsetsCompat.Type.ime())} " +
+                "bars=${insets?.getInsets(WindowInsetsCompat.Type.systemBars())} " +
+                "appliedQuery=${model.filters.query} found=${model.visibleBooks.size}"
+        }
+        trace.note(windowState)
+        val search = rule.onAllNodes(hasTestTag("library-search"), useUnmergedTree = true)
+            .fetchSemanticsNodes(atLeastOneRootRequired = false).singleOrNull()
+        trace.note("editor input=${search?.config?.getOrNull(SemanticsProperties.InputText)} " +
+            "editable=${search?.config?.getOrNull(SemanticsProperties.EditableText)} " +
+            "selection=${search?.config?.getOrNull(SemanticsProperties.TextSelectionRange)} " +
+            "bounds=${search?.boundsInWindow}")
+        val empty = rule.onAllNodes(hasText("Книги не найдены"), useUnmergedTree = true)
+            .fetchSemanticsNodes(atLeastOneRootRequired = false)
+        trace.note("empty nodes=${empty.map { it.boundsInWindow }} " +
+            "displayed=${rule.onNodeWithText("Книги не найдены").isDisplayed()} " +
+            "libraryViewport=${scroll().fetchSemanticsNode().boundsInWindow}")
     }
 
     private fun waitForIme(visible: Boolean) = rule.waitUntil(15_000) { imeVisible() == visible }
@@ -491,47 +536,112 @@ class LibraryTest {
         capture("10c-islands-restored")
     }
 
-    @Test fun fontScalesSystemThemeLandscapeAndWideWindowKeepControlsUsable() {
-        val scale = rule.activity.resources.configuration.fontScale
-        val priorDensity = shell("wm density").lineSequence().firstOrNull { it.startsWith("Override density: ") }
-            ?.substringAfter("Override density: ") ?: "reset"
-        open()
-        try {
-            for (font in listOf(1f, 1.3f, 1.5f, 2f)) {
-                shell("settings put system font_scale $font")
-                rule.waitUntil(30_000) { abs(rule.activity.resources.configuration.fontScale - font) < .01f }
-                rule.onNodeWithTag("library-search").assertIsDisplayed()
-                scroll().performScrollToIndex(2)
-                control("Сортировка").performClick()
-                rule.onNodeWithText("Применить").assertIsDisplayed()
-                back()
-                scroll().performScrollToIndex(0)
-                if (font == 2f) capture("11-large-font")
+    @Test fun fontScalesSystemThemeLandscapeAndWideWindowKeepControlsUsable() = LibraryTestTrace("library-configuration").use { trace ->
+        val original = trace.step("read original Activity configuration") {
+            rule.runOnUiThread {
+                Configuration(rule.activity.resources.configuration) to rule.activity.requestedOrientation
             }
-            shell("settings put system font_scale 1")
-            rule.waitUntil(30_000) { abs(rule.activity.resources.configuration.fontScale - 1f) < .01f }
-            theme("Системная")
-            shell("cmd uimode night yes")
-            rule.onNodeWithTag("theme-true").assertExists()
-            shell("cmd uimode night no")
-            rule.onNodeWithTag("theme-false").assertExists()
-            rule.runOnUiThread { rule.activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE }
-            rule.waitUntil(30_000) { rule.activity.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE }
-            scroll().performScrollToIndex(0)
-            capture("12-landscape")
-            shell("wm density 240")
-            rule.waitUntil(30_000) { rule.activity.resources.configuration.screenWidthDp >= 700 }
-            scroll().performScrollToIndex(3)
-            assertTrue(bounds(book(3)).left > bounds(book(2)).left)
-            scroll().performScrollToIndex(0)
-            capture("13-wide")
-        } finally {
-            shell("wm density $priorDensity")
-            shell("settings put system font_scale $scale")
-            shell("cmd uimode night auto")
-            rule.runOnUiThread { rule.activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT }
-            rule.waitUntil(30_000) { rule.activity.resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT }
         }
+        val fontSetting = trace.shell("settings get system font_scale").trim()
+        val priorDensity = trace.shell("wm density").lineSequence().firstOrNull { it.startsWith("Override density: ") }
+            ?.substringAfter("Override density: ") ?: "reset"
+        val nightMode = trace.shell("cmd uimode night").lineSequence().first { it.startsWith("Night mode: ") }
+            .substringAfter("Night mode: ").trim()
+        val lifecycle = ActivityLifecycleMonitorRegistry.getInstance()
+        val callback = ActivityLifecycleCallback { activity, stage ->
+            if (activity is MainActivity) {
+                val configuration = activity.resources.configuration
+                trace.note("Activity ${System.identityHashCode(activity)} $stage " +
+                    "font=${configuration.fontScale} orientation=${configuration.orientation} " +
+                    "widthDp=${configuration.screenWidthDp} density=${configuration.densityDpi} uiMode=${configuration.uiMode}")
+            }
+        }
+        trace.step("observe Activity lifecycle") { rule.runOnUiThread { lifecycle.addLifecycleCallback(callback) } }
+        var testFailure: Throwable? = null
+        try {
+            trace.step("open library") { open() }
+            for (font in listOf(1f, 1.3f, 1.5f, 2f)) {
+                trace.note("START fontScale=$font")
+                trace.shell("settings put system font_scale $font")
+                trace.step("wait for Activity at fontScale=$font") {
+                    rule.waitUntil(30_000) { abs(rule.activity.resources.configuration.fontScale - font) < .01f }
+                }
+                trace.step("search is visible at fontScale=$font") { rule.onNodeWithTag("library-search").assertIsDisplayed() }
+                trace.step("reveal sorting at fontScale=$font") { scroll().performScrollToIndex(2) }
+                trace.step("open sorting at fontScale=$font") { control("Сортировка").performClick() }
+                trace.step("Apply is visible at fontScale=$font") { rule.onNodeWithText("Применить").assertIsDisplayed() }
+                trace.note("START close sorting at fontScale=$font")
+                trace.shell("input keyevent KEYCODE_BACK")
+                trace.note("END close sorting at fontScale=$font")
+                trace.step("return to search at fontScale=$font") { scroll().performScrollToIndex(0) }
+                if (font == 2f) captureConfiguration(trace, "11-large-font")
+                trace.note("END fontScale=$font")
+            }
+            trace.shell("settings put system font_scale 1")
+            trace.step("wait for Activity at baseline fontScale") {
+                rule.waitUntil(30_000) { abs(rule.activity.resources.configuration.fontScale - 1f) < .01f }
+            }
+            trace.step("select system theme") {
+                control("Настройки").performClick()
+                choose("Системная")
+            }
+            trace.shell("input keyevent KEYCODE_BACK")
+            trace.shell("cmd uimode night yes")
+            trace.step("assert dark system theme") { rule.onNodeWithTag("theme-true").assertExists() }
+            trace.shell("cmd uimode night no")
+            trace.step("assert light system theme") { rule.onNodeWithTag("theme-false").assertExists() }
+            trace.step("request landscape orientation") {
+                rule.runOnUiThread { rule.activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE }
+            }
+            trace.step("wait for landscape Activity") {
+                rule.waitUntil(30_000) { rule.activity.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE }
+            }
+            trace.step("show landscape library") { scroll().performScrollToIndex(0) }
+            captureConfiguration(trace, "12-landscape")
+            trace.shell("wm density 240")
+            trace.step("wait for wide Activity") {
+                rule.waitUntil(30_000) { rule.activity.resources.configuration.screenWidthDp >= 700 }
+            }
+            trace.step("assert wide grid columns") {
+                scroll().performScrollToIndex(3)
+                assertTrue(bounds(book(3)).left > bounds(book(2)).left)
+            }
+            trace.step("show wide library") { scroll().performScrollToIndex(0) }
+            captureConfiguration(trace, "13-wide")
+        } catch (failure: Throwable) {
+            testFailure = failure
+            throw failure
+        } finally {
+            trace.note("START restore original configuration")
+            val restoreFont = if (fontSetting == "null") "settings delete system font_scale"
+                else "settings put system font_scale $fontSetting"
+            val cleanup = listOf<() -> Unit>(
+                { trace.shell("wm density $priorDensity") },
+                { trace.shell(restoreFont) },
+                { trace.shell("cmd uimode night $nightMode") },
+                { trace.step("restore requested orientation") { rule.runOnUiThread { rule.activity.requestedOrientation = original.second } } },
+                { trace.step("wait for original configuration") {
+                    rule.waitUntil(30_000) {
+                        val current = rule.activity.resources.configuration
+                        current.orientation == original.first.orientation && current.densityDpi == original.first.densityDpi &&
+                            abs(current.fontScale - original.first.fontScale) < .01f
+                    }
+                } },
+                { trace.step("remove Activity lifecycle observer") { rule.runOnUiThread { lifecycle.removeLifecycleCallback(callback) } } },
+            )
+            var failure = testFailure
+            for (restore in cleanup) {
+                val cleanupError = runCatching(restore).exceptionOrNull() ?: continue
+                if (failure == null) failure = cleanupError else failure.addSuppressed(cleanupError)
+            }
+            trace.note("END restore original configuration")
+            if (testFailure == null) failure?.let { throw it }
+        }
+    }
+
+    private fun captureConfiguration(trace: LibraryTestTrace, name: String) {
+        trace.step("wait for Compose idle before $name") { rule.waitForIdle() }
+        trace.capture(name)
     }
 
     private fun theme(label: String) {

@@ -85,11 +85,7 @@ jobs:
           script: |
             set -eu
             echo '::notice::Emulator booted; starting full instrumentation suite.'
-            mkdir -p app/build
-            bash -o pipefail -c './gradlew :app:connectedDebugAndroidTest -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true 2>&1 | tee app/build/connected-debug.log'
-            mkdir -p app/build/emulator-screenshots
-            adb exec-out run-as ru.gleb.readingjournal tar -C files -cf - screenshots > app/build/screenshots.tar
-            tar -xf app/build/screenshots.tar -C app/build/emulator-screenshots
+            python3 .github/scripts/run_android_instrumentation.py
       - name: Verify Android results
         if: always()
         env:
@@ -103,6 +99,7 @@ jobs:
             app/build/reports/androidTests/
             app/build/outputs/androidTest-results/
             app/build/emulator-screenshots/
+            app/build/android-diagnostics/
             app/build/connected-debug.log
           retention-days: 30
           if-no-files-found: error
