@@ -8,7 +8,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
-import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -27,6 +26,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.changedToUp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalAccessibilityManager
@@ -122,19 +122,25 @@ internal fun LibraryScreen(
                     val bounds = itemBounds(scroll, item, rtl)
                     drag = LibraryDrag(book.id, held.position, held.position - bounds.topLeft,
                         item.size.width, item.key as String)
-                    val completed = drag(held.id) { change ->
-                        drag?.let { current ->
+                    // Once the long press is recognized, own the movement before the
+                    // vertical grid or the horizontal pager can claim either axis.
+                    while (true) {
+                        val change = awaitPointerEvent(PointerEventPass.Initial).changes
+                            .firstOrNull { it.id == held.id } ?: break
+                        if (change.isConsumed) break
+                        val current = drag ?: break
+                        if (change.changedToUp()) {
+                            change.consume()
+                            val destination = latestBooks[current.target]?.id
+                            if (destination != null) latestAction(LibraryAction.Move(current.id, destination))
+                            break
+                        }
+                        if (change.position != change.previousPosition) {
+                            change.consume()
                             val pointer = change.position
                             drag = current.copy(pointer = pointer,
                                 target = targetAt(scroll, pointer, rtl) ?: current.target)
                         }
-                        change.consume()
-                    }
-                    val current = drag
-                    if (completed && current != null) {
-                        currentEvent.changes.filter { it.changedToUp() }.forEach { it.consume() }
-                        val destination = latestBooks[current.target]?.id
-                        if (destination != null) latestAction(LibraryAction.Move(current.id, destination))
                     }
                     drag = null
                 }
