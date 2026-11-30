@@ -88,7 +88,9 @@ internal class LibraryViewModel(application: Application, saved: SavedStateHandl
             is LibraryAction.ToggleTag -> before.withTags { it.copy(draft = it.draft.toggle(action.id)) }
             is LibraryAction.MatchTags -> before.withTags { it.copy(draft = it.draft.copy(match = action.match)) }
             LibraryAction.ToggleWithoutTags -> before.withTags { it.copy(draft = it.draft.toggleWithoutTags()) }
-            LibraryAction.ResetTags -> before.withTags { it.copy(draft = TagFilter()) }
+            LibraryAction.ResetTags -> before.withTags {
+                it.copy(draft = it.draft.copy(ids = emptySet(), withoutTags = false))
+            }
             is LibraryAction.SortBy -> before.withSort { it.copy(key = action.key) }
             is LibraryAction.Direction -> before.withSort {
                 if (it.key == LibrarySortKey.MANUAL) it else it.copy(direction = action.direction)

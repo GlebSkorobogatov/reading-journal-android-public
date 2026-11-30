@@ -51,7 +51,7 @@ class LibraryStateTest {
     }
 
     @Test fun searchStatusAndTagsIntersect() {
-        val filters = LibraryFilters("северным", ReadingStatus.WANTED, TagFilter(setOf("science")))
+        val filters = LibraryFilters("между строк", ReadingStatus.WANTED, TagFilter(setOf("science")))
         assertEquals(listOf(books[1]), filterBooks(books, filters))
         assertTrue(filterBooks(books, filters.copy(status = ReadingStatus.READING)).isEmpty())
     }

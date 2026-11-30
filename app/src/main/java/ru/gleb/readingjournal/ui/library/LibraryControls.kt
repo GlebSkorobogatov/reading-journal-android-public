@@ -3,6 +3,8 @@ package ru.gleb.readingjournal.ui.library
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -23,6 +25,10 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
@@ -34,10 +40,12 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
+import kotlin.math.abs
 import ru.gleb.readingjournal.ui.designsystem.*
 
 @Composable
@@ -82,12 +90,45 @@ private fun LibraryField(
 @Composable
 internal fun LibraryStatuses(status: ReadingStatus?, onStatus: (ReadingStatus?) -> Unit) {
     Row(
-        Modifier.fillMaxWidth().testTag("library-statuses").horizontalScroll(rememberScrollState()).selectableGroup(),
+        Modifier.fillMaxWidth().testTag("library-statuses").keepStatusSwipes()
+            .horizontalScroll(rememberScrollState()).selectableGroup(),
         horizontalArrangement = Arrangement.spacedBy(Space.sm),
     ) {
         (listOf(null) + ReadingStatus.entries).forEach { option ->
             JournalChip(option?.label ?: "Все", status == option, { onStatus(option) },
                 Modifier.testTag("library-status-${option?.name ?: "ALL"}"))
+        }
+    }
+}
+
+private val statusScrollBoundary = object : NestedScrollConnection {
+    override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset =
+        Offset(available.x, 0f)
+
+    override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity =
+        Velocity(available.x, 0f)
+}
+
+/** The strip owns horizontal swipes even when it has reached either end. */
+private fun Modifier.keepStatusSwipes() = nestedScroll(statusScrollBoundary).pointerInput(Unit) {
+    awaitEachGesture {
+        val start = awaitFirstDown(requireUnconsumed = false)
+        while (true) {
+            val change = awaitPointerEvent().changes.firstOrNull { it.id == start.id }
+                ?: return@awaitEachGesture
+            if (!change.pressed || change.isConsumed) return@awaitEachGesture
+            val delta = change.position - start.position
+            if (maxOf(abs(delta.x), abs(delta.y)) <= viewConfiguration.touchSlop) continue
+            if (abs(delta.x) <= abs(delta.y)) return@awaitEachGesture
+            // The scrollable child gets the Main pass first. At an edge its unused drag
+            // would otherwise reach the horizontal root pager further up the same pass.
+            change.consume()
+            while (true) {
+                val next = awaitPointerEvent().changes.firstOrNull { it.id == start.id }
+                    ?: return@awaitEachGesture
+                if (!next.pressed) return@awaitEachGesture
+                next.consume()
+            }
         }
     }
 }

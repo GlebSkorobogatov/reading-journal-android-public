@@ -287,9 +287,10 @@ private fun LibraryCard(
         border = BorderStroke(Metric.border, if (target || dragging) colors.accent else colors.outline),
     ) {
         if (grid) {
-            Column(Modifier.padding(Space.md), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
-                LibraryCover(book, Modifier.fillMaxWidth())
-                BookDetails(book, fixedLines = compactText)
+            Column(Modifier.padding(Space.md), verticalArrangement = Arrangement.spacedBy(Space.sm),
+                horizontalAlignment = Alignment.CenterHorizontally) {
+                LibraryCover(book, Modifier.widthIn(max = 216.dp).fillMaxWidth())
+                BookDetails(book, fixedLines = compactText, modifier = Modifier.fillMaxWidth())
             }
         } else {
             Row(Modifier.padding(Space.md), horizontalArrangement = Arrangement.spacedBy(Space.md)) {

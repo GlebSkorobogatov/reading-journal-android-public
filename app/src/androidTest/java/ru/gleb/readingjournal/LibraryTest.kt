@@ -2,6 +2,7 @@ package ru.gleb.readingjournal
 
 import android.content.pm.ActivityInfo
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.view.ViewConfiguration
 import android.content.res.Configuration
 import androidx.core.content.edit
@@ -169,12 +170,13 @@ class LibraryTest {
         val start = bounds(book(2)).center - bounds(scroll()).topLeft
         rule.mainClock.autoAdvance = false
         try {
+            holdCard(2, start)
             scroll().performTouchInput {
-                down(start)
-                advanceEventTime(ViewConfiguration.getLongPressTimeout().toLong() + 16)
+                advanceEventTime(longPressTime)
                 moveTo(Offset(start.x, bottom - 8))
             }
-            rule.mainClock.advanceTimeUntil(4_000) {
+            rule.waitUntil(30_000) {
+                rule.mainClock.advanceTimeBy(160)
                 val range = scroll().fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
                 range.value() > 7f
             }
@@ -289,9 +291,10 @@ class LibraryTest {
             control(mode).performClick()
             val first = bounds(book(1))
             assertTrue(first.top >= bounds(rule.onNodeWithTag("chrome-title")).bottom)
-            scroll().performScrollToNode(hasTestTag(tag(24)))
+            scroll().performScrollToIndex(26)
             val last = bounds(book(24))
-            assertTrue(last.bottom <= bounds(rule.onNodeWithTag("chrome-tabs")).top)
+            val island = bounds(rule.onNodeWithTag("chrome-tabs"))
+            assertTrue("Last card must clear the island at the end: $last, $island", last.bottom <= island.top)
             assertTrue(last.height > 48)
             scroll().performScrollToIndex(0)
         }
@@ -354,8 +357,8 @@ class LibraryTest {
 
     @Test fun fontScalesSystemThemeLandscapeAndWideWindowKeepControlsUsable() {
         val scale = rule.activity.resources.configuration.fontScale
-        val priorSize = shell("wm size").lineSequence().firstOrNull { it.startsWith("Override size: ") }
-            ?.substringAfter("Override size: ") ?: "reset"
+        val priorDensity = shell("wm density").lineSequence().firstOrNull { it.startsWith("Override density: ") }
+            ?.substringAfter("Override density: ") ?: "reset"
         open()
         try {
             for (font in listOf(1f, 1.3f, 1.5f, 2f)) {
@@ -366,8 +369,8 @@ class LibraryTest {
                 control("Сортировка").performClick()
                 rule.onNodeWithText("Применить").assertIsDisplayed()
                 back()
-                if (font == 2f) capture("11-large-font")
                 scroll().performScrollToIndex(0)
+                if (font == 2f) capture("11-large-font")
             }
             shell("settings put system font_scale 1")
             rule.waitUntil(30_000) { abs(rule.activity.resources.configuration.fontScale - 1f) < .01f }
@@ -380,14 +383,14 @@ class LibraryTest {
             rule.waitUntil(30_000) { rule.activity.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE }
             scroll().performScrollToIndex(0)
             capture("12-landscape")
-            shell("wm size 1750x2200")
+            shell("wm density 240")
             rule.waitUntil(30_000) { rule.activity.resources.configuration.screenWidthDp >= 700 }
             scroll().performScrollToIndex(3)
             assertTrue(bounds(book(3)).left > bounds(book(2)).left)
             scroll().performScrollToIndex(0)
             capture("13-wide")
         } finally {
-            shell("wm size $priorSize")
+            shell("wm density $priorDensity")
             shell("settings put system font_scale $scale")
             shell("cmd uimode night auto")
             rule.runOnUiThread { rule.activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT }
@@ -405,8 +408,20 @@ class LibraryTest {
         rule.waitForIdle()
         val directory = File(rule.activity.filesDir, "screenshots/ui03/${BuildConfig.SOURCE_SHA}")
         directory.mkdirs()
-        val bitmap = requireNotNull(InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot())
-        File(directory, "$name.png").outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+        val file = File(directory, "$name.png")
+        val bitmap = automation.takeScreenshot()
+        if (bitmap != null) {
+            file.outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+        } else {
+            // A display configuration change can temporarily leave UiAutomation without a surface.
+            ParcelFileDescriptor.AutoCloseInputStream(automation.executeShellCommand("screencap -p")).use { png ->
+                file.outputStream().use { png.copyTo(it) }
+            }
+            val dimensions = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(file.path, dimensions)
+            check(dimensions.outWidth > 0 && dimensions.outHeight > 0) { "Android capture unavailable: $name" }
+        }
     }
 
     private fun open() {
@@ -440,7 +455,7 @@ class LibraryTest {
     }
 
     private fun choose(label: String) =
-        rule.onNode(hasText(label, substring = true) and hasClickAction()).performScrollTo().performClick()
+        rule.onNode((hasText(label) or hasText("✓ $label")) and hasClickAction()).performScrollTo().performClick()
 
     private fun drag(from: Int, to: Int, cancelDrag: Boolean = false) {
         val viewport = bounds(scroll())
@@ -448,10 +463,18 @@ class LibraryTest {
         val end = bounds(book(to)).center - viewport.topLeft
         scroll().performTouchInput {
             down(start)
-            advanceEventTime(ViewConfiguration.getLongPressTimeout().toLong() + 16)
+            advanceEventTime(longPressTime)
             repeat(8) { index -> moveTo(start + (end - start) * ((index + 1) / 8f)) }
             if (cancelDrag) cancel() else up()
         }
+    }
+
+    private val longPressTime get() = ViewConfiguration.getLongPressTimeout().toLong() + 16
+
+    private fun holdCard(number: Int, position: Offset) {
+        scroll().performTouchInput { down(position) }
+        rule.mainClock.advanceTimeBy(longPressTime)
+        rule.waitUntilExactlyOneExists(hasTestTag(tag(number)) and hasStateDescription("Перемещается"), 8_000)
     }
 
     private fun back() { shell("input keyevent KEYCODE_BACK") }
