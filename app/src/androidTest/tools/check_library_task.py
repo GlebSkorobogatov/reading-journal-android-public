@@ -195,12 +195,31 @@ def check_task(device):
     device.node("5 из 96 книг")
     assert device.edit().get("text") == "2"
 
-    initial_covers = device.covers()
+    initial_nodes = device.nodes()
+    initial_covers = device.covers(initial_nodes)
+    cards = []
+    for node in initial_nodes:
+        if node.get("clickable") != "true" or node.get("package") != PACKAGE:
+            continue
+        left, top, right, bottom = bounds(node)
+        if any(left <= cover_left and top <= cover_top and right >= cover_right and bottom >= cover_bottom
+               for _, (cover_left, cover_top, cover_right, cover_bottom) in initial_covers):
+            cards.append((top, bottom))
+    (_, upper_bottom), (lower_top, _) = sorted(cards)[:2]
+    assert upper_bottom < lower_top, "visible cards must have a gap"
+    gap = (upper_bottom + lower_top) // 2
     width, height = (int(value) for value in re.findall(r"(\d+)x(\d+)", device.shell("wm", "size"))[-1])
     x = str(width // 2)
-    device.shell("input", "swipe", x, str(height * 3 // 4), x, str(height // 4), "700")
-    before = device.until("library scroll position did not change",
-                          lambda: covers if (covers := device.covers()) and covers != initial_covers else None)
+
+    def partial_scroll():
+        # Keep the search and filters visible for the checks after process death.
+        device.shell("input", "swipe", x, str(gap), x, str(gap - height // 16), "850")
+        nodes = device.nodes()
+        covers = device.covers(nodes)
+        labels = {n.get("text") for n in nodes if bounds(n) != (0, 0, 0, 0)}
+        return covers if covers and covers != initial_covers and {"2", "5 из 96 книг"} <= labels else None
+
+    before = device.until("partial scroll did not leave the results counter visible", partial_scroll)
     old_pid, old_task = device.pid(), device.task()
     device.screenshot("audit-task-before-kill")
     device.shell("input", "keyevent", "KEYCODE_HOME")
@@ -220,27 +239,12 @@ def check_task(device):
     print(f"ActivityManager killed PID {old_pid} with task {old_task} in Recents", flush=True)
     device.launch()
     device.node("Библиотека")
-    restored = device.until("scroll position not restored",
-                            lambda: nodes if device.covers(nodes := device.nodes()) == before else None)
+    device.until("scroll position not restored", lambda: device.covers() == before)
     new_pid = device.pid()
     assert new_pid and new_pid != old_pid
     assert device.task() == old_task
     device.screenshot("audit-task-after-kill")
 
-    # Choose the gap between cards. On slow emulators a swipe starting on a card
-    # can arrive as a tap while the resumed activity is drawing its first frames.
-    cards = []
-    for node in restored:
-        if node.get("clickable") != "true" or node.get("package") != PACKAGE:
-            continue
-        left, top, right, bottom = bounds(node)
-        if any(left <= cover_left and top <= cover_top and right >= cover_right and bottom >= cover_bottom
-               for _, (cover_left, cover_top, cover_right, cover_bottom) in before):
-            cards.append((top, bottom))
-    (_, upper_bottom), (lower_top, _) = sorted(cards)[:2]
-    assert upper_bottom < lower_top, "visible cards must have a gap"
-    gap = (upper_bottom + lower_top) // 2
-    device.shell("input", "swipe", x, str(gap), x, str(min(height * 3 // 4, gap + height // 2)), "400")
     device.node("5 из 96 книг")
     assert device.edit().get("text") == "2"
     device.node("✓ Читаю")
