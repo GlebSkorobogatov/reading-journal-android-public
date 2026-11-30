@@ -9,6 +9,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.OutlinedTextField
@@ -71,6 +72,7 @@ private fun LibraryField(
     label: String,
     tag: String,
     modifier: Modifier = Modifier,
+    showKeyboardOnFocus: Boolean = true,
 ) {
     val colors = LocalJournalColors.current
     OutlinedTextField(
@@ -80,6 +82,7 @@ private fun LibraryField(
         shape = JournalShape.control,
         textStyle = JournalType.body,
         singleLine = true,
+        keyboardOptions = KeyboardOptions(showKeyboardOnFocus = showKeyboardOnFocus),
         colors = OutlinedTextFieldDefaults.colors(
             focusedBorderColor = colors.accent, unfocusedBorderColor = colors.outlineStrong,
             focusedContainerColor = colors.surface, unfocusedContainerColor = colors.surface,
@@ -177,7 +180,8 @@ internal fun LibraryToolbar(
                         confirmation = "Показать ${booksCount(filterBooks(state.books, state.filters.copy(tags = menu.draft)).size, accusative = true)}",
                         onApply = { onAction(LibraryAction.ApplyMenu) }) {
                         LibraryField(menu.query, { onAction(LibraryAction.SearchTags(it)) },
-                            "Поиск тегов", "library-tag-search", Modifier.fillMaxWidth())
+                            "Поиск тегов", "library-tag-search", Modifier.fillMaxWidth(),
+                            showKeyboardOnFocus = false)
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.sm),
                             verticalArrangement = Arrangement.spacedBy(Space.sm)) {
                             JournalChip("Без тегов", menu.draft.withoutTags, { onAction(LibraryAction.ToggleWithoutTags) })
