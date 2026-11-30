@@ -185,13 +185,27 @@ class LibraryTest {
         }
         try {
             trace.step("type x into restored editor") { search.performTextInput("x") }
-            trace.step("check empty results with IME open") { rule.onNodeWithText("Книги не найдены").assertIsDisplayed() }
+            trace.step("wait for edited query and empty count") {
+                rule.waitUntilExactlyOneExists(hasTestTag("library-search") and hasText("атласx"), 5_000)
+                rule.waitUntilExactlyOneExists(hasTestTag("library-count") and hasText("0 из 24 книг"), 5_000)
+                search.assertIsFocused()
+            }
+            trace.note("Before revealing the empty results")
+            recordSearchState(trace)
+            trace.step("reveal and verify empty results with IME open") {
+                // The IME shrinks the scroll viewport. The message can start just below it on API 35.
+                scroll().performScrollToNode(hasText("Книги не найдены"))
+                rule.onNodeWithText("Книги не найдены").assertIsDisplayed()
+                assertTrue("The IME must stay open while revealing the result", imeVisible())
+            }
+            trace.note("After revealing the empty results")
+            recordSearchState(trace)
+            trace.capture("focus-restore-empty-results-with-ime")
         } catch (failure: Throwable) {
             runCatching { trace.capture("focus-restore-failure") }.exceptionOrNull()?.let(failure::addSuppressed)
             runCatching { recordSearchState(trace) }.exceptionOrNull()?.let(failure::addSuppressed)
             throw failure
         }
-        recordSearchState(trace)
         trace.shell("input keyevent KEYCODE_BACK")
         trace.step("wait for IME to hide after editing") { waitForIme(false) }
     }

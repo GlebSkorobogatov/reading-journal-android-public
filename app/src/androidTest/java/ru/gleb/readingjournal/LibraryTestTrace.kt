@@ -13,6 +13,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.FutureTask
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 
 /** Leaves markers even if the test thread stops returning from Compose or UiAutomation. */
@@ -57,17 +58,24 @@ internal class LibraryTestTrace(private val scenario: String) : Closeable {
 
     private fun readShell(command: String): ByteArray = step("shell $command") {
         val descriptor = AtomicReference<ParcelFileDescriptor>()
+        val cancelled = AtomicBoolean()
         try {
             platformCall("execute/read $command") {
                 val pipe = instrumentation.uiAutomation.executeShellCommand(command)
                 descriptor.set(pipe)
-                note("READ $command")
-                ParcelFileDescriptor.AutoCloseInputStream(pipe).use { it.readBytes() }.also {
-                    note("EOF $command (${it.size} bytes)")
+                try {
+                    ParcelFileDescriptor.AutoCloseInputStream(pipe).use { input ->
+                        check(!cancelled.get()) { "Shell command was already cancelled: $command" }
+                        note("READ $command")
+                        input.readBytes().also { note("EOF $command (${it.size} bytes)") }
+                    }
+                } finally {
+                    descriptor.compareAndSet(pipe, null)
                 }
             }
         } finally {
             // Closing the descriptor also releases a read still waiting for EOF after a timeout.
+            cancelled.set(true)
             descriptor.getAndSet(null)?.close()
         }
     }
@@ -79,7 +87,11 @@ internal class LibraryTestTrace(private val scenario: String) : Closeable {
         }
         step("write screenshot $name") {
             if (screen != null) {
-                file.outputStream().use { check(screen.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+                try {
+                    file.outputStream().use { check(screen.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+                } finally {
+                    screen.recycle()
+                }
             } else {
                 file.writeBytes(readShell("screencap -p"))
                 val dimensions = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -96,7 +108,7 @@ internal class LibraryTestTrace(private val scenario: String) : Closeable {
             return task.get(PLATFORM_SECONDS, TimeUnit.SECONDS)
         } catch (timeout: TimeoutException) {
             note("STALL $label after ${PLATFORM_SECONDS}s")
-            dumpThreads()
+            watchdog.execute { dumpThreads() }
             throw AssertionError("Timed out waiting for $label", timeout)
         } catch (failure: ExecutionException) {
             throw failure.cause ?: failure
@@ -116,7 +128,8 @@ internal class LibraryTestTrace(private val scenario: String) : Closeable {
     }
 
     override fun close() {
-        watchdog.shutdownNow()
+        watchdog.shutdown()
+        if (!watchdog.awaitTermination(3, TimeUnit.SECONDS)) watchdog.shutdownNow()
     }
 
     companion object {
