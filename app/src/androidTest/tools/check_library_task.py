@@ -33,19 +33,20 @@ class Device:
             time.sleep(0.4)
         raise AssertionError(description)
 
-    def nodes(self):
-        if "dumped to:" not in self.shell("uiautomator", "dump", "--compressed", HIERARCHY):
+    def nodes(self, compressed=True):
+        option = ("--compressed",) if compressed else ()
+        if "dumped to:" not in self.shell("uiautomator", "dump", *option, HIERARCHY):
             return []
         try:
             return list(ElementTree.fromstring(self.adb("exec-out", "cat", HIERARCHY)).iter("node"))
         except ElementTree.ParseError:
             return []
 
-    def node(self, label, field="text", allow_selected=False):
+    def node(self, label, field="text", allow_selected=False, compressed=True):
         labels = (label, f"✓ {label}") if allow_selected else (label,)
 
         def probe():
-            return next((n for n in self.nodes() if n.get("package") == PACKAGE
+            return next((n for n in self.nodes(compressed) if n.get("package") == PACKAGE
                          and n.get(field) in labels and bounds(n) != (0, 0, 0, 0)), None)
 
         return self.until(label, probe)
@@ -66,7 +67,7 @@ class Device:
 
     def launch(self, new_task=False):
         flags = "0x10008000" if new_task else "0x10200000"
-        self.shell("am", "start", "-a", "android.intent.action.MAIN",
+        self.shell("am", "start", "-W", "-a", "android.intent.action.MAIN",
                    "-c", "android.intent.category.LAUNCHER", "-f", flags, "-n", ACTIVITY)
 
     def resumed_activity(self):
@@ -252,7 +253,10 @@ def check_task(device):
     device.shell("am", "force-stop", PACKAGE)
     device.until("previous process did not stop", lambda: not device.pid())
     device.launch(new_task=True)
-    device.node("Не количество страниц, а глубина понимания.")
+    # A new API 26 window can be drawn before UiAutomator finds its active root.
+    # Move focus within that window, then inspect the full accessibility tree.
+    device.shell("input", "keyevent", "KEYCODE_TAB")
+    device.node("Не количество страниц, а глубина понимания.", compressed=False)
     assert device.pid() and device.pid() != new_pid
     device.screenshot("audit-cold-reading")
     device.library()
