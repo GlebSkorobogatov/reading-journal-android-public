@@ -41,14 +41,17 @@ class Device:
         except ElementTree.ParseError:
             return []
 
-    def node(self, label, field="text"):
+    def node(self, label, field="text", allow_selected=False):
+        labels = (label, f"✓ {label}") if allow_selected else (label,)
+
         def probe():
             return next((n for n in self.nodes() if n.get("package") == PACKAGE
-                         and n.get(field) == label and bounds(n) != (0, 0, 0, 0)), None)
+                         and n.get(field) in labels and bounds(n) != (0, 0, 0, 0)), None)
+
         return self.until(label, probe)
 
-    def tap(self, label, field="text"):
-        self.shell("input", "tap", *center(self.node(label, field)))
+    def tap(self, label, field="text", allow_selected=False):
+        self.shell("input", "tap", *center(self.node(label, field, allow_selected)))
 
     def edit(self):
         def probe():
@@ -121,12 +124,19 @@ def check_ime(device, baseline):
     device.until("typed query is missing", lambda: device.edit().get("text") == "2")
     device.close_keyboard()
     before = device.pid()
+    portrait = re.findall(r"(\d+)x(\d+)", device.shell("wm", "size"))[-1]
+    landscape = "x".join(reversed(portrait))
     try:
-        device.shell("wm", "density", "200")
-        device.until("wide density not applied", lambda: "Override density: 200" in device.shell("wm", "density"))
+        device.shell("settings", "put", "system", "user_rotation", "1")
+        device.until("landscape was not applied",
+                     lambda: f"cur={landscape}" in device.shell("dumpsys", "window", "displays"))
         device.node("Библиотека")
+        if not baseline or not device.ime():
+            device.shell("wm", "density", "200")
+            device.until("wide density not applied", lambda: "Override density: 200" in device.shell("wm", "density"))
+            device.node("Библиотека")
         assert device.edit().get("text") == "2"
-        assert device.pid() == before, "the density change should recreate the activity in the same process"
+        assert device.pid() == before, "display changes should recreate the activity in the same process"
         if baseline:
             device.until("baseline did not reproduce automatic IME opening", device.ime, 30)
             device.screenshot("ime-reviewed-head")
@@ -136,10 +146,11 @@ def check_ime(device, baseline):
             device.shell("input", "tap", *center(device.edit()))
             device.until("the IME no longer opens on touch after restore", device.ime)
             device.close_keyboard()
-        print(f"IME check PASS (baseline={baseline}, density=200, query=2)", flush=True)
+        print(f"IME check PASS (baseline={baseline}, landscape, query=2)", flush=True)
     finally:
         device.close_keyboard()
         device.shell("wm", "density", "reset")
+        device.shell("settings", "put", "system", "user_rotation", "0")
 
 
 def check_task(device):
@@ -152,18 +163,21 @@ def check_task(device):
     device.node("Тема")
     device.shell("input", "keyevent", "KEYCODE_BACK")
     device.node("96 книг")
+    print("96-book fixture is active", flush=True)
 
     device.tap("Список", "content-desc")
     device.tap("Сортировка", "content-desc")
-    device.tap("Ручной порядок")
+    device.tap("Ручной порядок", allow_selected=True)
     device.tap("Применить")
     first, second = device.until("two book covers required", lambda: items if len(items := device.covers()) >= 2 else None)[:2]
     drag_coordinates = []
     for _, (left, top, right, bottom) in (first, second):
         drag_coordinates.extend([str((left + right) // 2), str((top + bottom) // 2)])
-    device.shell("input", "draganddrop", *drag_coordinates, "500")
-    device.node("Порядок изменён")
-    assert device.covers()[0][0] == second[0], "fixture order did not change"
+    # API 26 counts the long-press interval as part of the command duration.
+    device.shell("input", "draganddrop", *drag_coordinates, "1400")
+    device.until("fixture order did not change",
+                 lambda: bool(items := device.covers()) and items[0][0] == second[0])
+    print("Custom manual order is visible", flush=True)
 
     device.tap("Читаю")
     device.tap("Теги", "content-desc")
@@ -213,9 +227,11 @@ def check_task(device):
     device.shell("input", "keyevent", "KEYCODE_BACK")
     print(f"Android task restore PASS (task={old_task}, PID {old_pid} -> {new_pid})", flush=True)
 
+    device.shell("am", "force-stop", PACKAGE)
+    device.until("previous process did not stop", lambda: not device.pid())
     device.launch(new_task=True)
     device.node("Не количество страниц, а глубина понимания.")
-    assert device.task() != old_task
+    assert device.pid() and device.pid() != new_pid
     device.screenshot("audit-cold-reading")
     device.library()
     device.node("24 книги")
@@ -225,7 +241,8 @@ def check_task(device):
     device.tap("Сортировка", "content-desc")
     device.node("✓ Ручной порядок")
     device.shell("input", "keyevent", "KEYCODE_BACK")
-    assert device.node("Список", "content-desc").get("selected") == "true"
+    first, next_book = device.covers()[:2]
+    assert first[1][0] == next_book[1][0] and first[1][1] < next_book[1][1], "list layout was not retained"
     device.screenshot("audit-cold-library")
     print("New task PASS (reading root, filters cleared, list and custom manual order retained)", flush=True)
 

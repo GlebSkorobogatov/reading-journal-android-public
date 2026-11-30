@@ -62,8 +62,12 @@ class LibraryTest {
 
     @Test fun partialScrollKeepsTheSameEditionAndOffsetWhenSwitchingModes() {
         open()
-        query("Голоса воды")
-        assertEquals("2 из 24 книг", count())
+        control("Сетка").performClick().assertIsSelected()
+        sorting("Дата добавления", "По убыванию")
+        // The author query includes both duplicate editions and enough rows to keep the
+        // offset in either layout without clamping at the end of a short list.
+        query("Мостова")
+        assertEquals("5 из 24 книг", count())
         val start = bounds(book(3)).top
         val offset = 64f * rule.density.density
         scroll().performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, offset) }
