@@ -69,9 +69,12 @@ class Device:
         self.shell("am", "start", "-a", "android.intent.action.MAIN",
                    "-c", "android.intent.category.LAUNCHER", "-f", flags, "-n", ACTIVITY)
 
+    def resumed_activity(self):
+        return next((line for line in self.shell("dumpsys", "activity", "activities").splitlines()
+                     if "mResumedActivity:" in line), "")
+
     def task(self):
-        output = self.shell("dumpsys", "activity", "activities")
-        match = re.search(rf"mResumedActivity:.*{re.escape(ACTIVITY)}.*? t(\d+)", output)
+        match = re.search(rf"{re.escape(ACTIVITY)}.*? t(\d+)", self.resumed_activity())
         assert match, "journal task is not resumed"
         return int(match.group(1))
 
@@ -200,15 +203,20 @@ def check_task(device):
     old_pid, old_task = device.pid(), device.task()
     device.screenshot("audit-task-before-kill")
     device.shell("input", "keyevent", "KEYCODE_HOME")
-    device.until("app did not go to background", lambda: PACKAGE not in
-                 next((line for line in device.shell("dumpsys", "activity", "activities").splitlines()
-                       if "mResumedActivity:" in line), PACKAGE))
+    device.until("app did not go to background", lambda: "launcher" in device.resumed_activity().lower())
+    # API 26 protects the previous app from am kill. Visit a system screen first, so
+    # the journal becomes a cached background app while its task stays in Recents.
+    device.shell("am", "start", "-a", "android.settings.SETTINGS")
+    device.until("system settings did not open", lambda: "com.android.settings/" in device.resumed_activity())
+    device.shell("input", "keyevent", "KEYCODE_HOME")
+    device.until("launcher did not resume", lambda: "launcher" in device.resumed_activity().lower())
 
     def kill_background():
-        device.shell("am", "kill", PACKAGE)
+        device.shell("am", "kill", "--user", "0", PACKAGE)
         return not device.pid()
 
     device.until("Android did not kill the background application", kill_background)
+    print(f"ActivityManager killed PID {old_pid} with task {old_task} in Recents", flush=True)
     device.launch()
     device.node("Библиотека")
     device.until("scroll position not restored", lambda: device.covers() == before)
