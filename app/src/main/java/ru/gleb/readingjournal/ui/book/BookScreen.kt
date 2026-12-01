@@ -1,0 +1,245 @@
+package ru.gleb.readingjournal.ui.book
+
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.background
+import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.ScrollableDefaults
+import androidx.compose.foundation.gestures.rememberScrollableState
+import androidx.compose.foundation.gestures.scrollable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerDefaults
+import androidx.compose.foundation.pager.PagerSnapDistance
+import androidx.compose.foundation.pager.PagerState
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Velocity
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.util.lerp
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+import kotlin.math.abs
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import ru.gleb.readingjournal.ui.designsystem.*
+
+@Composable
+internal fun BookScreen(book: BookDetails, start: BookTab, onBack: () -> Unit, onInformation: () -> Unit) {
+    val visit = rememberSaveable(stateSaver = BookVisitSaver) { mutableStateOf(BookVisit.start(start)) }
+    // Save the settled tab via BookVisit, never a fractional PagerState offset.
+    val pager = remember { PagerState(currentPage = visit.value.tab) { BookTab.entries.size } }
+    val reading = rememberLazyListState()
+    val statistics = rememberLazyListState()
+    val notes = rememberLazyListState()
+    val lists = remember { listOf(reading, statistics, notes) }
+    val scope = rememberCoroutineScope()
+    val motion = remember(visit, lists, scope) { BookScrollCoordinator(visit, lists, scope) }
+    val allowHide = !systemTouchExplorationEnabled()
+    SideEffect { motion.allowHide = allowHide }
+    LaunchedEffect(pager) { snapshotFlow { pager.settledPage }.collect { motion.arrive(it) } }
+    val pageSpring = remember {
+        spring<Float>(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow)
+    }
+    val fling = PagerDefaults.flingBehavior(pager, PagerSnapDistance.atMost(1),
+        snapAnimationSpec = pageSpring, snapPositionalThreshold = .5f)
+    var pendingTab by remember { mutableStateOf<Job?>(null) }
+    val chrome = motion.visible
+    val colors = LocalJournalColors.current
+    BoxWithConstraints(Modifier.fillMaxSize().background(colors.background)
+        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical))
+        .testTag("book-details-${book.id.value}")) {
+        val density = LocalDensity.current
+        val wideAndShort = maxWidth >= 500.dp && maxHeight < 540.dp
+        val stackProgress = density.fontScale >= 1.5f || maxWidth < 340.dp
+        val budget = (maxHeight - Metric.topBar - Metric.touch - 56.dp).coerceAtLeast(96.dp)
+        SideEffect {
+            motion.collapsePx = with(density) { (budget * .48f).coerceIn(96.dp, 240.dp).toPx() }
+            motion.islandPx = with(density) { Metric.islandHideDistance.toPx() }
+        }
+        val headerScroll = rememberScrollableState { 0f }
+        val reverse = ScrollableDefaults.reverseDirection(LocalLayoutDirection.current, Orientation.Horizontal, false)
+        Column(Modifier.fillMaxSize().nestedScroll(motion)) {
+            Column(Modifier.fillMaxWidth().background(colors.background)
+                .scrollable(headerScroll, Orientation.Vertical)
+                .scrollable(pager, Orientation.Horizontal, reverseDirection = reverse, flingBehavior = fling)
+                .drawWithContent {
+                    if (chrome.header > 0f) {
+                        val stroke = Metric.border.toPx()
+                        drawLine(colors.outline, Offset(0f, size.height - stroke / 2),
+                            Offset(size.width, size.height - stroke / 2), stroke, alpha = chrome.header)
+                    }
+                    drawContent()
+                }) {
+                BookIslands(chrome.islands, onBack, onInformation)
+                BookHeader(book, chrome.header, budget, wideAndShort, stackProgress)
+                BookTabs(position = { pager.currentPage + pager.currentPageOffsetFraction },
+                    selected = pager.currentPage) { page ->
+                    pendingTab?.cancel()
+                    pendingTab = scope.launch { pager.animateScrollToPage(page, animationSpec = pageSpring) }
+                }
+            }
+            HorizontalPager(pager, Modifier.fillMaxWidth().weight(1f).testTag("book-pager"),
+                flingBehavior = fling, key = { BookTab.entries[it].name }) { index ->
+                Box(Modifier.fillMaxSize().focusProperties {
+                    onEnter = { if (index != pager.currentPage) cancelFocusChange() }
+                }.focusGroup()) {
+                    BookTabContent(BookTab.entries[index], book, lists[index])
+                }
+            }
+        }
+    }
+}
+
+private val demoDate = DateTimeFormatter.ofPattern("d MMMM uuuu", Locale.forLanguageTag("ru-RU"))
+
+@Composable
+private fun BookTabContent(tab: BookTab, book: BookDetails, list: LazyListState) {
+    LazyColumn(Modifier.fillMaxSize().testTag("book-content-${tab.name.lowercase()}"), state = list,
+        contentPadding = PaddingValues(Space.lg), verticalArrangement = Arrangement.spacedBy(Space.md)) {
+        when (tab) {
+            BookTab.READING -> {
+                if (book.history.isEmpty()) item("empty") { JournalEmpty("Записей чтения пока нет", "Демонстрационная вкладка") }
+                else {
+                    item("reading-heading") { TabHeading("Демонстрационная история") }
+                    items(book.history, key = { it.date.toEpochDay() }) { entry ->
+                        BookSample(entry.date.format(demoDate),
+                            "Страницы ${entry.range.first}–${entry.range.last} · подтверждено ${entry.pageCount} стр.",
+                            Modifier.testTag("book-history-${entry.date}"))
+                    }
+                }
+            }
+            BookTab.STATISTICS -> {
+                item("statistics-heading") { TabHeading("Демонстрационные показатели") }
+                item("reach") { BookSample("Достигнутый рубеж", book.progress.label) }
+                item("confirmed") { BookSample("Подтверждённые страницы", "${book.confirmedPages} стр.") }
+                item("activity") { BookSample("Дни чтения", book.history.size.toString()) }
+                item("entries") { BookSample("Записи чтения", book.history.size.toString()) }
+            }
+            BookTab.NOTES -> {
+                if (book.excerpts.isEmpty()) item("empty") { JournalEmpty("Записей пока нет", "Демонстрационная вкладка") }
+                else {
+                    item("notes-heading") { TabHeading("Демонстрационные записи") }
+                    items(book.excerpts, key = { it.id }) { BookSample(it.kind, it.text) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TabHeading(text: String) {
+    Text(text, Modifier.semantics { heading() }, style = JournalType.section)
+}
+
+@Composable
+private fun BookSample(title: String, description: String, modifier: Modifier = Modifier) {
+    JournalCard(modifier.fillMaxWidth()) {
+        Text(title, style = JournalType.card)
+        Text(description, style = JournalType.secondary, color = LocalJournalColors.current.textSecondary)
+    }
+}
+
+/** Vertical deltas are coordinated with the settled page, including motions from an empty list. */
+private class BookScrollCoordinator(
+    private val visit: MutableState<BookVisit>,
+    private val lists: List<LazyListState>,
+    private val scope: CoroutineScope,
+) : NestedScrollConnection {
+    var collapsePx = 1f
+    var islandPx = 1f
+    var allowHide by mutableStateOf(true)
+    private var verticalGesture = false
+    private var fling = false
+    private var animation: Job? = null
+    private var animated by mutableStateOf<BookChrome?>(null)
+    private val atStart: Boolean get() = !lists[visit.value.tab].canScrollBackward
+    val visible: BookChrome get() = accessible(animated ?: visit.value.chrome)
+
+    fun arrive(tab: Int) {
+        if (visit.value.tab == tab) return
+        val previous = visible
+        val next = visit.value.goTo(tab)
+        visit.value = next
+        verticalGesture = false
+        fling = false
+        animate(previous, accessible(next.chrome))
+    }
+
+    override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+        if (!matches(available, source)) return Offset.Zero
+        if (source == NestedScrollSource.UserInput) verticalGesture = true
+        return move(available.y)
+    }
+
+    override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+        if (atStart && consumed.y > 0f && available.y > 0f && matches(available, source)) return move(available.y)
+        return Offset.Zero
+    }
+
+    override suspend fun onPreFling(available: Velocity): Velocity {
+        fling = verticalGesture
+        return Velocity.Zero
+    }
+
+    override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+        if (verticalGesture) {
+            verticalGesture = false
+            fling = false
+            val previous = visible
+            val next = previous.settled(atStart, allowHide)
+            visit.value = visit.value.withChrome(next)
+            animate(previous, next)
+        }
+        return Velocity.Zero
+    }
+
+    private fun matches(delta: Offset, source: NestedScrollSource) =
+        (source == NestedScrollSource.UserInput || fling) && abs(delta.y) > abs(delta.x)
+
+    private fun move(delta: Float): Offset {
+        val result = bookPreScroll(visible, delta, collapsePx, islandPx, atStart, allowHide)
+        animation?.cancel()
+        animated = null
+        visit.value = visit.value.withChrome(result.chrome)
+        return Offset(0f, result.consumed)
+    }
+
+    private fun accessible(chrome: BookChrome) = if (allowHide) chrome else chrome.copy(islands = 0f)
+
+    private fun animate(from: BookChrome, to: BookChrome) {
+        animation?.cancel()
+        if (from == to) {
+            animated = null
+            return
+        }
+        animated = from
+        val travel = maxOf(abs(from.header - to.header), abs(from.islands - to.islands))
+        animation = scope.launch {
+            Animatable(0f).animateChrome(1f, settleDurationMillis(0f, travel)) { frame ->
+                animated = BookChrome(lerp(from.header, to.header, frame), lerp(from.islands, to.islands, frame))
+            }
+            animated = null
+        }
+    }
+}

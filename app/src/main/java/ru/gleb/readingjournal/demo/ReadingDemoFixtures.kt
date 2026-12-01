@@ -10,7 +10,8 @@ enum class DemoScenario(val title: String) {
     SINGLE("Одна книга"),
     MANY("Много книг"),
     LONG_TEXT("Длинные названия и крупные числа"),
-    HISTORICAL("История без числа страниц")
+    HISTORICAL("История без числа страниц"),
+    UNKNOWN_PROGRESS("Книга · неизвестный рубеж")
 }
 
 internal data class ReadingDemoFixture(
@@ -23,11 +24,11 @@ internal data class ReadingDemoFixture(
 
 internal object ReadingDemoFixtures {
     private val atlas = ReadingBook(BookId("atlas"), CycleId("atlas-2"), "Атлас тихих открытий",
-        "Анна Северная", 120, 200, 300, 168, 2, R.drawable.demo_cover_atlas)
+        "Анна Северная", 200, 300, 168, 2, R.drawable.demo_cover_atlas)
     private val garden = ReadingBook(BookId("garden"), CycleId("garden-1"), "Сад между строк",
-        "Михаил Лист", 72, 120, 240, 120, 3, R.drawable.demo_cover_garden)
+        "Михаил Лист", 120, 240, 120, 3, R.drawable.demo_cover_garden)
     private val coast = ReadingBook(BookId("coast"), CycleId("coast-1"), "Берег новых историй",
-        "Елена Маяк", 18, 18, 180, 0, 1)
+        "Елена Маяк", 18, 180, 0, 1)
     private val later = coast.copy(id = BookId("later"), cycleId = CycleId("later-1"),
         title = "Книга на потом", status = ReadingStatus.WANTED, activityOrder = 100)
     private val standard = listOf(atlas, garden, coast, later)
@@ -39,6 +40,11 @@ internal object ReadingDemoFixtures {
     fun create(scenario: DemoScenario): ReadingDemoFixture = when (scenario) {
         DemoScenario.EMPTY -> ReadingDemoFixture(listOf(later), emptyList(), starter, 0, zero)
         DemoScenario.SINGLE -> ReadingDemoFixture(listOf(coast), emptyList(), starter, 0, zero)
+        DemoScenario.UNKNOWN_PROGRESS -> ReadingDemoFixture(
+            listOf(coast.copy(id = BookId("unknown-progress"), cycleId = CycleId("unknown-progress-1"),
+                title = "Тетрадь северного ветра", reachedPage = null, totalPages = null)),
+            emptyList(), starter, 0, zero,
+        )
         DemoScenario.HISTORICAL -> ReadingDemoFixture(
             emptyList(), emptyList(), starter, 0, zero + (Period.ALL to PeriodSnapshot(
                 QuantityUi(null, "У завершённых циклов нет сведений о страницах"), QuantityUi(2)))

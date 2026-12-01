@@ -73,12 +73,15 @@ private fun ReadingCard(
                 Text(book.title, Modifier.semantics { heading() }, style = JournalType.card)
                 Text(book.author, style = JournalType.secondary, color = colors.textSecondary)
                 JournalStatus(book.status)
-                Text("Закладка: ${book.bookmark} / ${book.totalPages} стр.",
-                    Modifier.testTag("bookmark-$id"), style = JournalType.caption, color = colors.textSecondary)
             }
         }
-        JournalProgress(book.reachedPage.toFloat() / book.totalPages, "Рубеж ${book.reachedPage} / ${book.totalPages} стр.",
-            Modifier.testTag("reached-$id"))
+        val reached = book.reachedPage
+        val pages = book.totalPages
+        JournalProgress(
+            if (reached != null && pages != null) reached.toFloat() / pages else null,
+            if (reached != null && pages != null) "Рубеж $reached / $pages стр." else "Достигнутый рубеж",
+            Modifier.testTag("reached-$id"),
+        )
         Text("Подтверждено в текущем цикле: ${book.confirmedPages} стр.",
             Modifier.testTag("confirmed-$id"), style = JournalType.caption, color = colors.textSecondary)
         JournalButton("Записать чтение", onRecord, Modifier.fillMaxWidth().testTag("record-$id"))

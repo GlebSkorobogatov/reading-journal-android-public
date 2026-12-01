@@ -55,7 +55,6 @@ internal data class LibraryBook(
     val lastRead: LocalDate?,
     val pages: Int,
     val reached: Int,
-    val bookmark: Int,
     val confirmedPages: Int,
     val tagIds: Set<String> = emptySet(),
     val cycles: List<DemoCycle> = emptyList(),
@@ -63,7 +62,6 @@ internal data class LibraryBook(
 ) {
     val progress: Float get() = reached.toFloat() / pages
     val percent: Int get() = (reached.toLong() * 100 / pages).toInt()
-    val separateBookmark: Int? get() = bookmark.takeUnless { it == reached }
     val rating: Double? get() = cycles.filter { it.rating != null }.maxByOrNull { it.ordinal }?.rating
 }
 

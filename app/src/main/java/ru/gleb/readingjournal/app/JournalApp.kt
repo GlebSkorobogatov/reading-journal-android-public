@@ -40,6 +40,8 @@ import androidx.compose.ui.semantics.*
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavBackStackEntry
+import androidx.navigation.NavGraphBuilder
+import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.navArgument
 import android.net.Uri
@@ -50,6 +52,7 @@ import ru.gleb.readingjournal.demo.DemoAction
 import ru.gleb.readingjournal.demo.DemoScenario
 import ru.gleb.readingjournal.demo.ReadingDemoUi
 import ru.gleb.readingjournal.demo.ReadingDemoViewModel
+import ru.gleb.readingjournal.ui.book.*
 import ru.gleb.readingjournal.ui.overview.*
 import ru.gleb.readingjournal.ui.library.*
 import kotlinx.coroutines.flow.first
@@ -66,11 +69,11 @@ private val tabTitles = RootTab.entries.map { it.title }
 private const val RootRoute = "Root"
 private const val SettingsRoute = "Настройки"
 private const val SettingsUnderlayRoute = "SettingsUnderlay"
-private const val BookRoute = "Book/{bookId}"
 private const val RecordRoute = "RecordReading/{bookId}/{cycleId}"
 
 @Composable
-fun JournalApp(model: ShellViewModel = viewModel(), demo: ReadingDemoViewModel = viewModel()) {
+fun JournalApp(model: ShellViewModel = viewModel(), demo: ReadingDemoViewModel = viewModel(),
+    nav: NavHostController = rememberNavController()) {
     val state = model.state.collectAsStateWithLifecycle()
     val overview = demo.state.collectAsStateWithLifecycle()
     val libraryModel: LibraryViewModel = viewModel()
@@ -85,7 +88,7 @@ fun JournalApp(model: ShellViewModel = viewModel(), demo: ReadingDemoViewModel =
                 navigationBarStyle = if (dark) SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
                     else SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT))
         }
-        JournalShell(state, model::selectTheme, overview, demo::onAction, library, libraryModel::onAction, model)
+        JournalShell(state, model::selectTheme, overview, demo::onAction, library, libraryModel::onAction, model, nav)
     }
 }
 @Composable
@@ -97,8 +100,8 @@ private fun JournalShell(
     library: State<LibraryState>,
     onLibraryAction: (LibraryAction) -> Unit,
     shell: ShellViewModel,
+    nav: NavHostController,
 ) {
-    val nav = rememberNavController()
     Surface(Modifier.fillMaxSize().testTag("theme-${LocalJournalDark.current}"), color = LocalJournalColors.current.background) {
         NavHost(nav, RootRoute, Modifier.fillMaxSize()
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)).clipToBounds(),
@@ -140,20 +143,7 @@ private fun JournalShell(
                     FuturePage("Экран в разработке", context)
                 }
             } }
-            composable(BookRoute, arguments = listOf(navArgument("bookId") { type = NavType.StringType })) { page ->
-                val bookId = BookId(requireNotNull(page.arguments?.getString("bookId")))
-                val book = overview.value.reading.books.firstOrNull { it.id == bookId }
-                ShellPage("Книга", onAction = { nav.popBackStack() }) {
-                    val libraryBook = library.value.books.firstOrNull { it.id == bookId }
-                    if (libraryBook != null) {
-                        Box(Modifier.fillMaxSize().testTag("library-reading-${bookId.value}")) {
-                            FuturePage("Чтение", "${libraryBook.title}\n${libraryBook.author}")
-                        }
-                    } else {
-                        FuturePage(book?.title ?: "Книга недоступна", book?.author)
-                    }
-                }
-            }
+            bookDestinations(nav) { bookId -> findBookDetails(bookId, library.value.books, overview.value.reading.books) }
             composable("AddBook") {
                 ShellPage("Добавить книгу", onAction = { nav.popBackStack() }) {
                     FuturePage("Форма добавления · UI-05")
@@ -179,6 +169,56 @@ private fun JournalShell(
             }
         }
     }
+}
+
+internal sealed interface BookDestination { val bookId: BookId }
+internal data class BookReading(override val bookId: BookId) : BookDestination
+internal data class BookStatistics(override val bookId: BookId) : BookDestination
+internal data class BookInformation(override val bookId: BookId) : BookDestination
+
+private const val BookReadingPath = "Book"
+private const val BookStatisticsPath = "BookStatistics"
+private const val BookInformationPath = "BookInformation"
+
+internal fun NavHostController.openBook(destination: BookDestination) {
+    val route = when (destination) {
+        is BookReading -> BookReadingPath
+        is BookStatistics -> BookStatisticsPath
+        is BookInformation -> BookInformationPath
+    }
+    val id = destination.bookId.value
+    if (id.isNotBlank()) navigate("$route/${Uri.encode(id)}") { launchSingleTop = true }
+}
+
+private fun NavGraphBuilder.bookDestinations(nav: NavHostController, findBook: (BookId) -> BookDetails?) {
+    val arguments = listOf(navArgument("bookId") { type = NavType.StringType })
+    for ((route, tab) in listOf(BookReadingPath to BookTab.READING, BookStatisticsPath to BookTab.STATISTICS)) {
+        composable("$route/{bookId}", arguments = arguments) { page ->
+            val id = page.arguments?.getString("bookId")?.let(::BookId)
+            val book = id?.let(findBook)
+            if (book != null) {
+                BookScreen(book, tab, onBack = { nav.popBackStack() },
+                    onInformation = { nav.openBook(BookInformation(book.id)) })
+            } else {
+                UnavailableBook(nav, page)
+            }
+        }
+    }
+    composable("$BookInformationPath/{bookId}", arguments = arguments) { page ->
+        val book = page.arguments?.getString("bookId")?.let(::BookId)?.let(findBook)
+        if (book != null) {
+            ShellPage("Информация о книге", onAction = { nav.popBackStack() }) {
+                FuturePage(book.title, "${book.author}\nСведения и редактирование · UI-05")
+            }
+        } else {
+            UnavailableBook(nav, page)
+        }
+    }
+}
+
+@Composable
+private fun UnavailableBook(nav: NavHostController, page: NavBackStackEntry) {
+    LaunchedEffect(page) { if (nav.currentBackStackEntry == page) nav.popBackStack() }
 }
 
 @Composable
@@ -370,7 +410,7 @@ private fun RootPager(
                 when (RootTab.entries[page]) {
                     RootTab.READING -> CurrentlyReading(
                         overview.value.reading, readingScroll,
-                        onOpenBook = { bookId -> nav.navigate(bookPath(bookId)) { launchSingleTop = true } },
+                        onOpenBook = { bookId -> nav.openBook(BookReading(bookId)) },
                         onRecord = { bookId, cycleId ->
                             nav.navigate(recordPath(bookId, cycleId)) { launchSingleTop = true }
                         },
@@ -384,7 +424,7 @@ private fun RootPager(
                     )
                     RootTab.LIBRARY -> LibraryScreen(
                         library.value, libraryScroll, onLibraryAction,
-                        onOpenBook = { id -> nav.navigate(bookPath(id)) { launchSingleTop = true } },
+                        onOpenBook = { id -> nav.openBook(BookReading(id)) },
                         onAdd = { nav.navigate("AddBook") { launchSingleTop = true } },
                         onManageTags = { nav.navigate("ManageTags") { launchSingleTop = true } },
                     )
@@ -405,7 +445,6 @@ private fun ShellPage(title: String, onAction: () -> Unit, onTab: ((String) -> U
 }
 
 
-private fun bookPath(bookId: BookId) = "Book/${Uri.encode(bookId.value)}"
 private fun recordPath(bookId: BookId, cycleId: CycleId) =
     "RecordReading/${Uri.encode(bookId.value)}/${Uri.encode(cycleId.value)}"
 

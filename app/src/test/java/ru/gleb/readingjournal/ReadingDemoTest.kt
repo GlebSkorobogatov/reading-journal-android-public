@@ -55,10 +55,9 @@ class ReadingDemoTest {
         assertEquals(Period.ALL, ReadingDemoViewModel(saved).state.value.statistics.period)
     }
 
-    @Test fun missingHistoryDiffersFromConfirmedZeroAndBookmarkIsIndependent() {
+    @Test fun missingHistoryDiffersFromConfirmedZeroAndReachedPageIsIndependent() {
         val model = ReadingDemoViewModel(SavedStateHandle())
         val atlas = model.state.value.reading.books.first()
-        assertEquals(120, atlas.bookmark)
         assertEquals(200, atlas.reachedPage)
         assertEquals(168, atlas.confirmedPages)
         model.onAction(DemoAction.SelectScenario(DemoScenario.EMPTY))
