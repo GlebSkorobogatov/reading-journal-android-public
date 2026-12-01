@@ -7,7 +7,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.ScrollableDefaults
-import androidx.compose.foundation.gestures.rememberScrollableState
+import androidx.compose.foundation.gestures.TargetedFlingBehavior
 import androidx.compose.foundation.gestures.scrollable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -28,6 +28,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
@@ -77,11 +79,18 @@ internal fun BookScreen(book: BookDetails, start: BookTab, onBack: () -> Unit, o
             motion.collapsePx = with(density) { (budget * .48f).coerceIn(96.dp, 240.dp).toPx() }
             motion.islandPx = with(density) { Metric.islandHideDistance.toPx() }
         }
-        val headerScroll = rememberScrollableState { 0f }
+        val headerScroll = lists[visit.value.tab]
         val reverse = ScrollableDefaults.reverseDirection(LocalLayoutDirection.current, Orientation.Horizontal, false)
-        Column(Modifier.fillMaxSize().nestedScroll(motion)) {
+        Column(Modifier.fillMaxSize().pointerInput(motion) {
+            awaitPointerEventScope {
+                while (true) {
+                    val pressed = awaitPointerEvent(PointerEventPass.Initial).changes.any { it.pressed }
+                    motion.pointerChanged(pressed)
+                }
+            }
+        }.nestedScroll(motion)) {
             Column(Modifier.fillMaxWidth().background(colors.background)
-                .scrollable(headerScroll, Orientation.Vertical)
+                .scrollable(headerScroll, Orientation.Vertical, reverseDirection = true)
                 .scrollable(pager, Orientation.Horizontal, reverseDirection = reverse, flingBehavior = fling)
                 .drawWithContent {
                     if (chrome.header > 0f) {
@@ -99,8 +108,7 @@ internal fun BookScreen(book: BookDetails, start: BookTab, onBack: () -> Unit, o
                     pendingTab = scope.launch { pager.animateScrollToPage(page, animationSpec = pageSpring) }
                 }
             }
-            HorizontalPager(pager, Modifier.fillMaxWidth().weight(1f).testTag("book-pager"),
-                flingBehavior = fling, key = { BookTab.entries[it].name }) { index ->
+            BookPager(pager, fling, Modifier.fillMaxWidth().weight(1f).testTag("book-pager")) { index ->
                 Box(Modifier.fillMaxSize().focusProperties {
                     onEnter = { if (index != pager.currentPage) cancelFocusChange() }
                 }.focusGroup()) {
@@ -109,6 +117,17 @@ internal fun BookScreen(book: BookDetails, start: BookTab, onBack: () -> Unit, o
             }
         }
     }
+}
+
+// Do not absorb a child's horizontal remainder at the page boundary. It can reach the
+// pager's own outer scrollable, which already handles horizontal motion and snap/fling.
+private val BookPageScroll = object : NestedScrollConnection {}
+
+@Composable
+internal fun BookPager(pager: PagerState, fling: TargetedFlingBehavior, modifier: Modifier = Modifier,
+    page: @Composable (Int) -> Unit) {
+    HorizontalPager(pager, modifier, flingBehavior = fling, pageNestedScrollConnection = BookPageScroll,
+        key = { BookTab.entries[it].name }) { page(it) }
 }
 
 private val demoDate = DateTimeFormatter.ofPattern("d MMMM uuuu", Locale.forLanguageTag("ru-RU"))
@@ -171,10 +190,31 @@ private class BookScrollCoordinator(
     var allowHide by mutableStateOf(true)
     private var verticalGesture = false
     private var fling = false
+    private var pointerDown = false
     private var animation: Job? = null
     private var animated by mutableStateOf<BookChrome?>(null)
+    private var pausedTarget: BookChrome? = null
     private val atStart: Boolean get() = !lists[visit.value.tab].canScrollBackward
     val visible: BookChrome get() = accessible(animated ?: visit.value.chrome)
+
+    fun pointerChanged(pressed: Boolean) {
+        if (pointerDown == pressed) return
+        pointerDown = pressed
+        if (pressed) {
+            val from = visible
+            val to = when {
+                animated != null -> visit.value.chrome
+                verticalGesture || fling -> from.settled(atStart, allowHide)
+                else -> return
+            }
+            verticalGesture = false
+            fling = false
+            visit.value = visit.value.withChrome(to)
+            animate(from, accessible(to))
+        } else {
+            pausedTarget?.let { animate(visible, accessible(it)) }
+        }
+    }
 
     fun arrive(tab: Int) {
         if (visit.value.tab == tab) return
@@ -198,12 +238,12 @@ private class BookScrollCoordinator(
     }
 
     override suspend fun onPreFling(available: Velocity): Velocity {
-        fling = verticalGesture
+        fling = !pointerDown && verticalGesture && abs(available.y) >= abs(available.x)
         return Velocity.Zero
     }
 
     override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
-        if (verticalGesture) {
+        if (!pointerDown && verticalGesture) {
             verticalGesture = false
             fling = false
             val previous = visible
@@ -221,6 +261,7 @@ private class BookScrollCoordinator(
         val result = bookPreScroll(visible, delta, collapsePx, islandPx, atStart, allowHide)
         animation?.cancel()
         animated = null
+        pausedTarget = null
         visit.value = visit.value.withChrome(result.chrome)
         return Offset(0f, result.consumed)
     }
@@ -229,11 +270,16 @@ private class BookScrollCoordinator(
 
     private fun animate(from: BookChrome, to: BookChrome) {
         animation?.cancel()
+        pausedTarget = null
         if (from == to) {
             animated = null
             return
         }
         animated = from
+        if (pointerDown) {
+            pausedTarget = to
+            return
+        }
         val travel = maxOf(abs(from.header - to.header), abs(from.islands - to.islands))
         animation = scope.launch {
             Animatable(0f).animateChrome(1f, settleDurationMillis(0f, travel)) { frame ->

@@ -53,6 +53,11 @@ class BookRouteTest {
         rule.runOnIdle { nav.openBook(BookStatistics(BookId(" "))) }
         rule.onNodeWithTag("reading-feed").assertIsDisplayed()
         rule.onNodeWithTag("open-atlas").assertHasClickAction()
+        rule.runOnIdle { nav.openBook(BookReading(BookId("atlas"))) }
+        rule.onNodeWithTag("book-tab-notes").performClick().assertIsSelected()
+        rule.runOnIdle { nav.openBook(BookReading(BookId("another/missing"))) }
+        rule.onNodeWithTag("book-details-atlas").assertIsDisplayed()
+        rule.onNodeWithTag("book-tab-notes").assertIsSelected()
     }
 
     @Test fun exhaustedCycleAndUnknownProgressStayDistinctFromZero() {

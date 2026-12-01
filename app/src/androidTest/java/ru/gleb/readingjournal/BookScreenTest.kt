@@ -3,12 +3,17 @@ package ru.gleb.readingjournal
 import android.content.res.Configuration
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
+import androidx.test.runner.lifecycle.Stage
+import kotlin.math.abs
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -18,6 +23,7 @@ class BookScreenTest {
     @get:Rule val rule = createAndroidComposeRule<MainActivity>()
 
     @Test fun readingOpensItsEditionWithExpandedCoverAndSeparateProgress() {
+        rule.onNodeWithText("Закладка", substring = true).assertDoesNotExist()
         open("atlas")
         node("book-details-atlas").assertIsDisplayed()
         tab("reading").assertIsSelected()
@@ -101,8 +107,19 @@ class BookScreenTest {
 
     @Test fun longReadingListKeepsItsOwnScrollAndNeverExpandsInTheMiddle() {
         open("atlas")
-        dragUp("book-header", 300)
         val reading = node("book-content-reading")
+        dragUp("book-header", 400, start = .95f)
+        assertTrue("The same gesture must continue into the history after hiding the header",
+            reading.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].value() > 0f)
+        node("book-header").performTouchInput {
+            down(center)
+            moveBy(Offset(0f, 400.dp.toPx()), delayMillis = 300)
+            moveBy(Offset(0f, 1f), delayMillis = 400)
+            up()
+        }
+        assertEquals(0f, reading.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].value(), .01f)
+        node("book-cover").assertWidthIsEqualTo(160.dp)
+        dragUp("book-header", 300)
         reading.performScrollToIndex(9)
         val anchor = "book-history-2026-11-10"
         node(anchor).assertIsDisplayed()
@@ -118,6 +135,27 @@ class BookScreenTest {
         reading.performScrollToIndex(0)
         reading.performTouchInput { swipeDown(durationMillis = 650) }
         node("book-cover").assertWidthIsEqualTo(160.dp)
+    }
+
+    @Test fun aNewTouchFreezesTheSettleUntilTheFingerLetsGo() {
+        open("atlas")
+        rule.mainClock.autoAdvance = false
+        try {
+            dragUp("book-header", 160)
+            rule.mainClock.advanceTimeBy(32)
+            val before = bounds("book-cover").width
+            val compactWidth = with(rule.density) { 40.dp.toPx() }
+            val expandedWidth = with(rule.density) { 160.dp.toPx() }
+            assertTrue(before > compactWidth && before < expandedWidth)
+            node("book-cover").performTouchInput { down(center) }
+            rule.mainClock.advanceTimeBy(400)
+            assertEquals(before, bounds("book-cover").width, 1f)
+            node("book-cover").performTouchInput { up() }
+            rule.mainClock.advanceTimeBy(400)
+            node("book-cover").assertWidthIsEqualTo(40.dp)
+        } finally {
+            rule.mainClock.autoAdvance = true
+        }
     }
 
     @Test fun swipesOnHeaderAndContentKeepHeaderHorizontalPositionAndStopAtEnds() {
@@ -164,20 +202,32 @@ class BookScreenTest {
         val originalFont = trace.shell("settings get system font_scale").trim()
         val originalAutoRotate = trace.shell("settings get system accelerometer_rotation").trim()
         val originalRotation = trace.shell("settings get system user_rotation").trim()
+        val original = Configuration(rule.activity.resources.configuration)
         try {
             open("atlas")
             tab("notes").performClick().assertIsSelected()
             trace.shell("settings put system accelerometer_rotation 0")
             trace.shell("settings put system user_rotation 1")
-            rule.waitUntil(30_000) { rule.activity.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE }
+            waitForLayout(Configuration.ORIENTATION_LANDSCAPE, original.fontScale)
             assertLabels()
             assertTrue(bounds("book-cover").left < bounds("book-title").left)
+            trace.step("wait for Android display idle") {
+                InstrumentationRegistry.getInstrumentation().uiAutomation.waitForIdle(300, 10_000)
+            }
             trace.capture("book-landscape")
+            for (scale in listOf(1.5f, 2f)) {
+                trace.shell("settings put system font_scale $scale")
+                waitForLayout(Configuration.ORIENTATION_LANDSCAPE, scale)
+                tab("notes").assertIsSelected()
+                assertLabels()
+                assertTrue("Expanded landscape progress stays beside the cover",
+                    bounds("book-progress-track").left > bounds("book-cover").right)
+            }
             trace.shell("settings put system user_rotation 0")
-            rule.waitUntil(30_000) { rule.activity.resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT }
+            waitForLayout(Configuration.ORIENTATION_PORTRAIT, 2f)
             for (scale in listOf(1f, 1.3f, 1.5f, 2f)) {
                 trace.shell("settings put system font_scale $scale")
-                rule.waitUntil(30_000) { rule.activity.resources.configuration.fontScale == scale }
+                waitForLayout(Configuration.ORIENTATION_PORTRAIT, scale)
                 assertLabels()
                 tab("notes").assertIsSelected()
                 node("book-content-notes").assertIsDisplayed()
@@ -189,7 +239,20 @@ class BookScreenTest {
                 if (value == "null") trace.shell("settings delete system $setting")
                 else trace.shell("settings put system $setting $value")
             }
+            waitForLayout(original.orientation, original.fontScale)
         }
+    }
+
+    private fun waitForLayout(orientation: Int, font: Float) {
+        val monitor = ActivityLifecycleMonitorRegistry.getInstance()
+        rule.waitUntil(30_000) {
+            rule.runOnUiThread {
+                val activity = monitor.getActivitiesInStage(Stage.RESUMED).filterIsInstance<MainActivity>().singleOrNull()
+                val configuration = activity?.resources?.configuration
+                configuration != null && configuration.orientation == orientation && abs(configuration.fontScale - font) < .01f
+            }
+        }
+        rule.waitForIdle()
     }
 
     private fun assertLabels() {
@@ -198,6 +261,7 @@ class BookScreenTest {
         }
         node("book-cover").assertIsDisplayed()
         node("book-progress-label").assertIsDisplayed()
+        node("book-progress-track").assertIsDisplayed()
     }
 
     private fun open(id: String) {
@@ -209,8 +273,8 @@ class BookScreenTest {
     private fun node(tag: String) = rule.onNodeWithTag(tag)
     private fun tab(key: String) = node("book-tab-$key")
     private fun bounds(tag: String): Rect = node(tag).fetchSemanticsNode().boundsInWindow
-    private fun dragUp(tag: String, distanceDp: Int) = node(tag).performTouchInput {
-        down(Offset(centerX, height * .75f))
+    private fun dragUp(tag: String, distanceDp: Int, start: Float = .75f) = node(tag).performTouchInput {
+        down(Offset(centerX, height * start))
         moveBy(Offset(0f, -distanceDp.dp.toPx()), delayMillis = 300)
         moveBy(Offset(0f, -1f), delayMillis = 400)
         up()

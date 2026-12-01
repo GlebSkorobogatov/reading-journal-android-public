@@ -187,7 +187,12 @@ internal fun NavHostController.openBook(destination: BookDestination) {
         is BookInformation -> BookInformationPath
     }
     val id = destination.bookId.value
-    if (id.isNotBlank()) navigate("$route/${Uri.encode(id)}") { launchSingleTop = true }
+    val current = currentBackStackEntry
+    // A repeat tap on the same book is harmless. A different book, including a missing ID,
+    // needs its own entry so that it cannot overwrite the visit the user came from.
+    if (id.isBlank() || (current?.destination?.route == "$route/{bookId}" &&
+            current.arguments?.getString("bookId") == id)) return
+    navigate("$route/${Uri.encode(id)}")
 }
 
 private fun NavGraphBuilder.bookDestinations(nav: NavHostController, findBook: (BookId) -> BookDetails?) {

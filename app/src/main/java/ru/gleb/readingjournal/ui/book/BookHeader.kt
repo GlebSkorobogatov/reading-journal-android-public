@@ -21,6 +21,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.lerp
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
@@ -71,10 +72,9 @@ internal fun BookHeader(
     val detailsRight = if (wideAndShort) 1f else (fraction * 2f).coerceAtMost(1f)
     val moveUp = if (wideAndShort) 1f else (fraction * 2f - 1f).coerceIn(0f, 1f)
     val metaVisibility = (1f - fraction * 2f).coerceIn(0f, 1f)
-    val centered = !wideAndShort && detailsRight < .65f
-    val compact = fraction >= .92f
     val compactTitle = JournalType.book.copy(fontSize = JournalType.card.fontSize, lineHeight = JournalType.card.lineHeight)
     val titleStyle = lerp(JournalType.book, compactTitle, fraction)
+    val titleMeasurer = rememberTextMeasurer()
     Layout(
         modifier = modifier.fillMaxWidth().heightIn(max = maximumHeight).clipToBounds()
             .padding(horizontal = Space.lg).testTag("book-header"),
@@ -82,8 +82,8 @@ internal fun BookHeader(
             JournalCover(book.title, book.author, book.id.value, Modifier.testTag("book-cover"), cover,
                 initialStyle = lerp(JournalType.book, compactTitle, fraction))
             Text(book.title, Modifier.testTag("book-title").semantics { heading() },
-                style = titleStyle, maxLines = if (compact) 2 else Int.MAX_VALUE,
-                overflow = TextOverflow.Ellipsis, textAlign = if (centered) TextAlign.Center else TextAlign.Start)
+                style = titleStyle, maxLines = if (fraction == 1f) 2 else Int.MAX_VALUE,
+                overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Start)
             Column(
                 Modifier.drawWithContent {
                     if (metaVisibility > 0f) clipRect(bottom = size.height * metaVisibility) {
@@ -91,12 +91,12 @@ internal fun BookHeader(
                     }
                 }.then(if (metaVisibility == 0f) Modifier.clearAndSetSemantics {} else Modifier)
                     .testTag("book-metadata"),
-                horizontalAlignment = if (centered) Alignment.CenterHorizontally else Alignment.Start,
+                horizontalAlignment = if (wideAndShort) Alignment.Start else Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(Space.xs),
             ) {
                 if (metaVisibility > 0f) {
                     Text(book.author, style = JournalType.secondary, color = colors.textSecondary,
-                        textAlign = if (centered) TextAlign.Center else TextAlign.Start)
+                        textAlign = if (wideAndShort) TextAlign.Start else TextAlign.Center)
                     JournalStatus(book.status)
                 }
             }
@@ -114,12 +114,28 @@ internal fun BookHeader(
         if (width <= 1 || height == 0) return@Layout layout(width, height) {}
         val gap = Space.md.roundToPx()
         val smallGap = Space.xs.roundToPx()
+        val spaceForPortraitCover = if (wideAndShort) height else {
+            // Reserve the expanded text before choosing the cover, especially for large fonts.
+            val textConstraints = Constraints(maxWidth = width)
+            val titleHeight = titleMeasurer.measure(book.title, style = JournalType.book,
+                constraints = textConstraints).size.height
+            val authorHeight = titleMeasurer.measure(book.author, style = JournalType.secondary,
+                constraints = textConstraints).size.height
+            val statusHeight = titleMeasurer.measure(book.status.label, style = JournalType.caption,
+                constraints = Constraints(maxWidth = (width - gap * 2).coerceAtLeast(1))).size.height
+            val progressHeight = titleMeasurer.measure(book.progress.label, style = JournalType.secondary,
+                constraints = textConstraints).size.height + Metric.progress.roundToPx()
+            (height - titleHeight - authorHeight - statusHeight - progressHeight - gap * 2 - smallGap * 7)
+                .coerceAtLeast(48.dp.roundToPx())
+        }
         val capByHeight = (height * when {
             wideAndShort -> 1f
             fontScale >= 1.5f -> .33f
             else -> .48f
         } * Metric.coverRatio).roundToInt()
-        val largeCover = minOf(160.dp.roundToPx(), capByHeight, (width * .48f).toInt()).coerceAtLeast(1)
+        val screenCoverWidth = if (wideAndShort && fontScale >= 1.5f) 96.dp else 160.dp
+        val largeCover = minOf(screenCoverWidth.roundToPx(), capByHeight, (width * .48f).toInt(),
+            (spaceForPortraitCover * Metric.coverRatio).roundToInt()).coerceAtLeast(1)
         val tinyCover = minOf(largeCover, (if (stackCompactProgress) 32.dp else 40.dp).roundToPx())
         val coverWidth = lerp(largeCover, tinyCover, fraction)
         val coverHeight = (coverWidth / Metric.coverRatio).roundToInt()
@@ -127,28 +143,36 @@ internal fun BookHeader(
         val coverPlaceable = coverSlot.measure(Constraints.fixed(coverWidth, coverHeight))
         val titleRegionX = lerp(0, coverWidth + gap, detailsRight).coerceAtMost(width - 1)
         val detailsWidth = width - titleRegionX
-
-        val progressX = when {
-            stackCompactProgress -> lerp(if (wideAndShort) coverWidth + gap else 0, 0, fraction)
-            wideAndShort -> titleRegionX
-            else -> lerp(0, titleRegionX, moveUp)
-        }.coerceAtMost(width - 1)
+        // The progress follows the title across before either rises in portrait. In a short
+        // window a stacked track first drops below the cover, then widens to the left.
+        val widen = (fraction * 2f - 1f).coerceIn(0f, 1f)
+        val progressX = if (stackCompactProgress) {
+            if (wideAndShort) lerp(titleRegionX, 0, widen) else 0
+        } else titleRegionX
         val progressWidth = width - progressX
         val progress = progressSlot.measure(Constraints.fixedWidth(progressWidth))
         val detailsTop = if (wideAndShort) smallGap else lerp(coverHeight + gap, smallGap, moveUp)
-        val linePair = (2 * titleStyle.lineHeight.toPx()).roundToInt()
-        val titleLimit = (height - detailsTop - progress.height - gap).coerceAtLeast(linePair)
-        val title = titleSlot.measure(Constraints(maxWidth = detailsWidth, maxHeight = titleLimit))
-        val authorTop = detailsTop + title.height + smallGap
+        val expandedTitleWidth = if (wideAndShort) width - largeCover - gap else width
+        val compactTitleWidth = width - tinyCover - gap
+        val expandedTitleHeight = titleMeasurer.measure(book.title, style = JournalType.book,
+            constraints = Constraints(maxWidth = expandedTitleWidth.coerceAtLeast(1))).size.height
+        val compactTitleHeight = titleMeasurer.measure(book.title, style = compactTitle, maxLines = 2,
+            constraints = Constraints(maxWidth = compactTitleWidth.coerceAtLeast(1))).size.height
+        // Only the glyphs reflow. The band used to place the following content stays continuous.
+        val titleHeight = minOf(lerp(expandedTitleHeight, compactTitleHeight, fraction),
+            (height - detailsTop - progress.height - gap).coerceAtLeast(0))
+        val title = titleSlot.measure(Constraints(maxWidth = detailsWidth, maxHeight = titleHeight))
+        val authorTop = detailsTop + titleHeight + smallGap
         val metaLimit = (height - authorTop - progress.height - gap).coerceAtLeast(0)
         val meta = metaSlot.measure(Constraints(maxWidth = detailsWidth, maxHeight = metaLimit))
-        val metaBottom = detailsTop + title.height + ((meta.height + smallGap) * metaVisibility).roundToInt()
-        val preferredProgressTop = if (stackCompactProgress) {
-            lerp(metaBottom + gap, maxOf(metaBottom, coverHeight) + smallGap, moveUp)
-        } else metaBottom + lerp(gap, smallGap, fraction)
-        val progressTop = if (progressX < coverX + coverWidth) {
-            maxOf(preferredProgressTop, coverHeight + smallGap)
-        } else preferredProgressTop
+        val metaBottom = detailsTop + titleHeight + ((meta.height + smallGap) * metaVisibility).roundToInt()
+        val preferredProgressTop = metaBottom + lerp(gap, smallGap, fraction)
+        val progressTop = when {
+            !stackCompactProgress -> preferredProgressTop
+            !wideAndShort -> maxOf(preferredProgressTop, coverHeight + smallGap)
+            else -> lerp(preferredProgressTop, maxOf(preferredProgressTop, coverHeight + smallGap),
+                (fraction * 2f).coerceAtMost(1f))
+        }
         val contentHeight = maxOf(coverHeight, progressTop + progress.height) + smallGap
         val titleX = titleRegionX + ((detailsWidth - title.width) * (1f - detailsRight) / 2).roundToInt()
         val metaX = titleRegionX + ((detailsWidth - meta.width) * (1f - detailsRight) / 2).roundToInt()
