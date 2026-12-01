@@ -162,6 +162,14 @@ class BookAccessibilityTest {
         val margin = with(rule.density) { 32.dp.roundToPx() }
         rule.runOnIdle { scrollNearEdge(margin) }
         rule.waitForIdle()
+        val semanticDistance = with(rule.density) { 160.dp.toPx() }
+        strip.performSemanticsAction(SemanticsActions.ScrollBy) { it(semanticDistance, 0f) }
+        rule.runOnIdle {
+            assertEquals(0, bookPager.currentPage)
+            assertEquals(0f, bookPager.currentPageOffsetFraction, .01f)
+        }
+        rule.runOnIdle { scrollNearEdge(margin) }
+        rule.waitForIdle()
         var dragWidth = 0f
         strip.performTouchInput {
             dragWidth = width.toFloat()

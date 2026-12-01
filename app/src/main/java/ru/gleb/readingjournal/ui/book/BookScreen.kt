@@ -86,14 +86,7 @@ internal fun BookScreen(book: BookDetails, start: BookTab, onBack: () -> Unit, o
         }
         val headerScroll = lists[visit.value.tab]
         val reverse = ScrollableDefaults.reverseDirection(LocalLayoutDirection.current, Orientation.Horizontal, false)
-        Column(Modifier.fillMaxSize().pointerInput(motion) {
-            awaitPointerEventScope {
-                while (true) {
-                    val pressed = awaitPointerEvent(PointerEventPass.Initial).changes.any { it.pressed }
-                    motion.pointerChanged(pressed)
-                }
-            }
-        }.nestedScroll(motion)) {
+        Column(Modifier.fillMaxSize().observeBookPointers(motion, motion::pointerChanged).nestedScroll(motion)) {
             Column(Modifier.fillMaxWidth().background(colors.background)
                 .scrollable(headerScroll, Orientation.Vertical, reverseDirection = true)
                 .scrollable(pager, Orientation.Horizontal, reverseDirection = reverse, flingBehavior = fling)
@@ -128,8 +121,19 @@ internal fun BookScreen(book: BookDetails, start: BookTab, onBack: () -> Unit, o
 internal fun BookPager(pager: PagerState, fling: TargetedFlingBehavior, modifier: Modifier = Modifier,
     pageScroll: BookPageScroll = rememberBookPageScroll(pager, fling),
     page: @Composable (Int) -> Unit) {
-    HorizontalPager(pager, modifier, flingBehavior = fling, pageNestedScrollConnection = pageScroll,
+    HorizontalPager(pager, modifier.observeBookPointers(pageScroll) { pageScroll.pointerDown = it },
+        flingBehavior = fling, pageNestedScrollConnection = pageScroll,
         key = { BookTab.entries[it].name }) { page(it) }
+}
+
+private fun Modifier.observeBookPointers(owner: Any, onChange: (Boolean) -> Unit) = pointerInput(owner) {
+    try {
+        awaitPointerEventScope {
+            while (true) onChange(awaitPointerEvent(PointerEventPass.Initial).changes.any { it.pressed })
+        }
+    } finally {
+        onChange(false)
+    }
 }
 
 @Composable
@@ -147,11 +151,17 @@ internal class BookPageScroll(
     private val fling: TargetedFlingBehavior,
     private val direction: Float,
 ) : NestedScrollConnection {
+    var pointerDown = false
     var active by mutableStateOf(false)
         private set
 
     override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
-        if (source != NestedScrollSource.UserInput || abs(available.x) <= abs(available.y)) return Offset.Zero
+        if (abs(available.x) <= abs(available.y)) return Offset.Zero
+        // Semantics also use UserInput, but do not finish with a fling. Keep those actions
+        // within the child and leave programmatic scroll ownership with the pager.
+        if (!pointerDown || source != NestedScrollSource.UserInput || pager.isScrollInProgress) {
+            return Offset(available.x, 0f)
+        }
         val moved = pager.dispatchRawDelta(available.x * direction)
         if (moved != 0f) active = true
         return Offset(moved * direction, 0f)
