@@ -43,6 +43,7 @@ import java.util.Locale
 import kotlin.math.abs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
 import ru.gleb.readingjournal.ui.designsystem.*
 
@@ -59,12 +60,16 @@ internal fun BookScreen(book: BookDetails, start: BookTab, onBack: () -> Unit, o
     val motion = remember(visit, lists, scope) { BookScrollCoordinator(visit, lists, scope) }
     val allowHide = !systemTouchExplorationEnabled()
     SideEffect { motion.allowHide = allowHide }
-    LaunchedEffect(pager) { snapshotFlow { pager.settledPage }.collect { motion.arrive(it) } }
     val pageSpring = remember {
         spring<Float>(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow)
     }
     val fling = PagerDefaults.flingBehavior(pager, PagerSnapDistance.atMost(1),
         snapAnimationSpec = pageSpring, snapPositionalThreshold = .5f)
+    val pageScroll = rememberBookPageScroll(pager, fling)
+    LaunchedEffect(pager, pageScroll) {
+        snapshotFlow { pager.settledPage.takeUnless { pageScroll.active || pager.isScrollInProgress } }
+            .filterNotNull().collect { motion.arrive(it) }
+    }
     var pendingTab by remember { mutableStateOf<Job?>(null) }
     val chrome = motion.visible
     val colors = LocalJournalColors.current
@@ -108,7 +113,7 @@ internal fun BookScreen(book: BookDetails, start: BookTab, onBack: () -> Unit, o
                     pendingTab = scope.launch { pager.animateScrollToPage(page, animationSpec = pageSpring) }
                 }
             }
-            BookPager(pager, fling, Modifier.fillMaxWidth().weight(1f).testTag("book-pager")) { index ->
+            BookPager(pager, fling, Modifier.fillMaxWidth().weight(1f).testTag("book-pager"), pageScroll) { index ->
                 Box(Modifier.fillMaxSize().focusProperties {
                     onEnter = { if (index != pager.currentPage) cancelFocusChange() }
                 }.focusGroup()) {
@@ -119,15 +124,52 @@ internal fun BookScreen(book: BookDetails, start: BookTab, onBack: () -> Unit, o
     }
 }
 
-// Do not absorb a child's horizontal remainder at the page boundary. It can reach the
-// pager's own outer scrollable, which already handles horizontal motion and snap/fling.
-private val BookPageScroll = object : NestedScrollConnection {}
-
 @Composable
 internal fun BookPager(pager: PagerState, fling: TargetedFlingBehavior, modifier: Modifier = Modifier,
+    pageScroll: BookPageScroll = rememberBookPageScroll(pager, fling),
     page: @Composable (Int) -> Unit) {
-    HorizontalPager(pager, modifier, flingBehavior = fling, pageNestedScrollConnection = BookPageScroll,
+    HorizontalPager(pager, modifier, flingBehavior = fling, pageNestedScrollConnection = pageScroll,
         key = { BookTab.entries[it].name }) { page(it) }
+}
+
+@Composable
+private fun rememberBookPageScroll(pager: PagerState, fling: TargetedFlingBehavior): BookPageScroll {
+    val reverse = ScrollableDefaults.reverseDirection(LocalLayoutDirection.current, Orientation.Horizontal, false)
+    return remember(pager, fling, reverse) { BookPageScroll(pager, fling, if (reverse) -1f else 1f) }
+}
+
+/**
+ * The child gets the first chance to consume the drag. Forward its horizontal remainder
+ * directly to the pager to avoid dispatching another nested scroll to the same parent.
+ */
+internal class BookPageScroll(
+    private val pager: PagerState,
+    private val fling: TargetedFlingBehavior,
+    private val direction: Float,
+) : NestedScrollConnection {
+    var active by mutableStateOf(false)
+        private set
+
+    override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+        if (source != NestedScrollSource.UserInput || abs(available.x) <= abs(available.y)) return Offset.Zero
+        val moved = pager.dispatchRawDelta(available.x * direction)
+        if (moved != 0f) active = true
+        return Offset(moved * direction, 0f)
+    }
+
+    override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+        if (!active) return Velocity.Zero
+        try {
+            pager.scroll {
+                val scroll = this
+                with(fling) { scroll.performFling(available.x * direction) }
+            }
+        } finally {
+            active = false
+        }
+        // The pager has already snapped. Its outer scrollable must not fling the same axis again.
+        return Velocity(available.x, 0f)
+    }
 }
 
 private val demoDate = DateTimeFormatter.ofPattern("d MMMM uuuu", Locale.forLanguageTag("ru-RU"))

@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.pager.PagerDefaults
+import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Text
@@ -137,9 +138,11 @@ class BookAccessibilityTest {
 
     @Test fun theHorizontalChildOwnsMotionUntilTheSameSwipeReachesItsEdge() {
         lateinit var scrollNearEdge: (Int) -> Unit
+        lateinit var bookPager: PagerState
         rule.setContent {
             val pager = rememberPagerState { BookTab.entries.size }
             BookPager(pager, PagerDefaults.flingBehavior(pager), Modifier.fillMaxSize()) { index ->
+                SideEffect { bookPager = pager }
                 if (index == 0) {
                     val scroll = rememberScrollState()
                     val scope = rememberCoroutineScope()
@@ -159,7 +162,15 @@ class BookAccessibilityTest {
         val margin = with(rule.density) { 32.dp.roundToPx() }
         rule.runOnIdle { scrollNearEdge(margin) }
         rule.waitForIdle()
-        strip.performTouchInput { swipeLeft(startX = width * .92f, endX = width * .08f) }
+        var dragWidth = 0f
+        strip.performTouchInput {
+            dragWidth = width.toFloat()
+            down(Offset(dragWidth * .92f, centerY))
+            moveBy(Offset(-dragWidth * .48f, 0f), delayMillis = 200)
+        }
+        val midway = rule.runOnIdle { bookPager.currentPage + bookPager.currentPageOffsetFraction }
+        assertTrue("The horizontal remainder must reach the pager before release, position=$midway", midway in 0.05f..0.60f)
+        strip.performTouchInput { moveBy(Offset(-dragWidth * .36f, 0f), delayMillis = 150); up() }
         rule.onNodeWithText("Вкладка 1").assertIsDisplayed()
     }
 }
