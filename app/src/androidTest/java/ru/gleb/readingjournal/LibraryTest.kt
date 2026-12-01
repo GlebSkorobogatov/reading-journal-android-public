@@ -3,6 +3,7 @@ package ru.gleb.readingjournal
 import android.content.pm.ActivityInfo
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.view.Surface
 import android.view.ViewConfiguration
 import android.content.res.Configuration
 import androidx.core.content.edit
@@ -19,8 +20,10 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.test.platform.app.InstrumentationRegistry
-import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.ActivityLifecycleCallback
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitor
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
+import androidx.test.runner.lifecycle.Stage
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Rule
@@ -552,11 +555,11 @@ class LibraryTest {
 
     @Test fun fontScalesSystemThemeLandscapeAndWideWindowKeepControlsUsable() = LibraryTestTrace("library-configuration").use { trace ->
         val original = trace.step("read original Activity configuration") {
-            rule.runOnUiThread {
-                Configuration(rule.activity.resources.configuration) to rule.activity.requestedOrientation
-            }
+            rule.runOnUiThread { Configuration(rule.activity.resources.configuration) }
         }
-        val fontSetting = trace.shell("settings get system font_scale").trim()
+        val settings = listOf("accelerometer_rotation", "user_rotation", "font_scale").associateWith {
+            trace.shell("settings get system $it").trim()
+        }
         val priorDensity = trace.shell("wm density").lineSequence().firstOrNull { it.startsWith("Override density: ") }
             ?.substringAfter("Override density: ") ?: "reset"
         val nightMode = trace.shell("cmd uimode night").lineSequence().first { it.startsWith("Night mode: ") }
@@ -577,44 +580,47 @@ class LibraryTest {
             for (font in listOf(1f, 1.3f, 1.5f, 2f)) {
                 trace.note("START fontScale=$font")
                 trace.shell("settings put system font_scale $font")
-                trace.step("wait for Activity at fontScale=$font") {
-                    rule.waitUntil(30_000) { abs(rule.activity.resources.configuration.fontScale - font) < .01f }
-                }
+                waitForResumedConfiguration(trace, lifecycle, "fontScale=$font") { abs(it.fontScale - font) < .01f }
                 trace.step("search is visible at fontScale=$font") { rule.onNodeWithTag("library-search").assertIsDisplayed() }
                 trace.step("reveal sorting at fontScale=$font") { scroll().performScrollToIndex(2) }
                 trace.step("open sorting at fontScale=$font") { control("Сортировка").performClick() }
                 trace.step("Apply is visible at fontScale=$font") { rule.onNodeWithText("Применить").assertIsDisplayed() }
-                trace.note("START close sorting at fontScale=$font")
                 trace.shell("input keyevent KEYCODE_BACK")
-                trace.note("END close sorting at fontScale=$font")
+                trace.step("verify sorting closed at fontScale=$font") {
+                    rule.waitUntilDoesNotExist(hasText("Применить"), 5_000)
+                }
                 trace.step("return to search at fontScale=$font") { scroll().performScrollToIndex(0) }
                 if (font == 2f) captureConfiguration(trace, "11-large-font")
                 trace.note("END fontScale=$font")
             }
             trace.shell("settings put system font_scale 1")
-            trace.step("wait for Activity at baseline fontScale") {
-                rule.waitUntil(30_000) { abs(rule.activity.resources.configuration.fontScale - 1f) < .01f }
-            }
+            waitForResumedConfiguration(trace, lifecycle, "baseline fontScale") { abs(it.fontScale - 1f) < .01f }
             trace.step("select system theme") {
                 control("Настройки").performClick()
                 choose("Системная")
             }
             trace.shell("input keyevent KEYCODE_BACK")
             trace.shell("cmd uimode night yes")
+            waitForResumedConfiguration(trace, lifecycle, "dark system theme") {
+                it.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+            }
             trace.step("assert dark system theme") { rule.onNodeWithTag("theme-true").assertExists() }
             trace.shell("cmd uimode night no")
-            trace.step("assert light system theme") { rule.onNodeWithTag("theme-false").assertExists() }
-            trace.step("request landscape orientation") {
-                rule.runOnUiThread { rule.activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE }
+            waitForResumedConfiguration(trace, lifecycle, "light system theme") {
+                it.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_NO
             }
-            trace.step("wait for landscape Activity") {
-                rule.waitUntil(30_000) { rule.activity.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE }
+            trace.step("assert light system theme") { rule.onNodeWithTag("theme-false").assertExists() }
+            // The window must stay landscape when the density change recreates the Activity.
+            trace.shell("settings put system accelerometer_rotation 0")
+            trace.shell("settings put system user_rotation ${Surface.ROTATION_90}")
+            waitForResumedConfiguration(trace, lifecycle, "landscape") {
+                it.orientation == Configuration.ORIENTATION_LANDSCAPE
             }
             trace.step("show landscape library") { scroll().performScrollToIndex(0) }
             captureConfiguration(trace, "12-landscape")
             trace.shell("wm density 240")
-            trace.step("wait for wide Activity") {
-                rule.waitUntil(30_000) { rule.activity.resources.configuration.screenWidthDp >= 700 }
+            waitForResumedConfiguration(trace, lifecycle, "wide landscape at 240 dpi") {
+                it.orientation == Configuration.ORIENTATION_LANDSCAPE && it.densityDpi == 240 && it.screenWidthDp >= 700
             }
             trace.step("assert wide grid columns") {
                 scroll().performScrollToIndex(3)
@@ -627,20 +633,20 @@ class LibraryTest {
             throw failure
         } finally {
             trace.note("START restore original configuration")
-            val restoreFont = if (fontSetting == "null") "settings delete system font_scale"
-                else "settings put system font_scale $fontSetting"
             val cleanup = listOf<() -> Unit>(
                 { trace.shell("wm density $priorDensity") },
-                { trace.shell(restoreFont) },
+                { restoreSystemSetting(trace, "font_scale", settings.getValue("font_scale")) },
                 { trace.shell("cmd uimode night $nightMode") },
-                { trace.step("restore requested orientation") { rule.runOnUiThread { rule.activity.requestedOrientation = original.second } } },
-                { trace.step("wait for original configuration") {
-                    rule.waitUntil(30_000) {
-                        val current = rule.activity.resources.configuration
-                        current.orientation == original.first.orientation && current.densityDpi == original.first.densityDpi &&
-                            abs(current.fontScale - original.first.fontScale) < .01f
+                { restoreSystemSetting(trace, "user_rotation", settings.getValue("user_rotation")) },
+                { restoreSystemSetting(trace, "accelerometer_rotation", settings.getValue("accelerometer_rotation")) },
+                {
+                    waitForResumedConfiguration(trace, lifecycle, "original configuration") {
+                        it.orientation == original.orientation && it.densityDpi == original.densityDpi &&
+                            abs(it.fontScale - original.fontScale) < .01f &&
+                            (it.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+                            (original.uiMode and Configuration.UI_MODE_NIGHT_MASK)
                     }
-                } },
+                },
                 { trace.step("remove Activity lifecycle observer") { rule.runOnUiThread { lifecycle.removeLifecycleCallback(callback) } } },
             )
             var failure = testFailure
@@ -651,6 +657,26 @@ class LibraryTest {
             trace.note("END restore original configuration")
             if (testFailure == null) failure?.let { throw it }
         }
+    }
+
+    private fun waitForResumedConfiguration(
+        trace: LibraryTestTrace,
+        lifecycle: ActivityLifecycleMonitor,
+        description: String,
+        matches: (Configuration) -> Boolean,
+    ) = trace.step("wait for resumed Activity: $description") {
+        rule.waitUntil(30_000) {
+            rule.runOnUiThread {
+                val resumed = lifecycle.getActivitiesInStage(Stage.RESUMED).filterIsInstance<MainActivity>().singleOrNull()
+                resumed != null && matches(resumed.resources.configuration)
+            }
+        }
+        rule.waitForIdle()
+    }
+
+    private fun restoreSystemSetting(trace: LibraryTestTrace, name: String, previous: String) {
+        if (previous == "null") trace.shell("settings delete system $name")
+        else trace.shell("settings put system $name $previous")
     }
 
     private fun captureConfiguration(trace: LibraryTestTrace, name: String) {
