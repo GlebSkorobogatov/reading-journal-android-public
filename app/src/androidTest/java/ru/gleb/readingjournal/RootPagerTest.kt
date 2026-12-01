@@ -53,11 +53,11 @@ class RootPagerTest {
         assertEquals(0f, progress(), 0.02f)
         rule.onNodeWithTag("statistics-feed").performTouchInput { swipeLeft() }
         rule.waitForIdle()
-        rule.onNodeWithText("Библиотека · UI-03").assertIsDisplayed()
-        rule.onNodeWithTag("placeholder-viewport").performTouchInput { swipeLeft() }
-        rule.onNodeWithText("Библиотека · UI-03").assertIsDisplayed()
+        rule.onNodeWithTag("library-search").assertIsDisplayed()
+        rule.onNodeWithTag("library-screen").performTouchInput { swipeLeft() }
+        rule.onNodeWithTag("library-search").assertIsDisplayed()
         rule.onNode(tab and hasContentDescription("Библиотека")).assertIsSelected()
-        rule.onNodeWithTag("placeholder-viewport").performTouchInput { swipeRight() }
+        rule.onNodeWithTag("library-screen").performTouchInput { swipeRight() }
         rule.onNodeWithTag("xp-card").assertIsDisplayed()
         rule.onNodeWithTag("statistics-feed").performTouchInput { swipeRight() }
         rule.waitForIdle()
@@ -87,7 +87,7 @@ class RootPagerTest {
         rule.mainClock.advanceTimeBy(500)
         rule.mainClock.autoAdvance = true
         rule.waitForIdle()
-        rule.onNodeWithText("Библиотека · UI-03").assertIsDisplayed()
+        rule.onNodeWithTag("library-search").assertIsDisplayed()
         rule.onNode(tab and hasContentDescription("Библиотека")).assertIsSelected()
         rule.onAllNodesWithTag("chrome-tabs").assertCountEquals(1)
     }
@@ -112,7 +112,7 @@ class RootPagerTest {
         rule.activityRule.scenario.recreate()
         rule.waitForIdle()
         rule.onNode(tab and hasContentDescription("Библиотека")).assertIsSelected()
-        rule.onNodeWithText("Библиотека · UI-03").assertIsDisplayed()
+        rule.onNodeWithTag("library-search").assertIsDisplayed()
     }
 
     @Test fun aCancelledSwipeRestoresThePageItStartedOn() {
@@ -140,7 +140,7 @@ class RootPagerTest {
         rule.mainClock.autoAdvance = true
         rule.waitForIdle()
         rule.onNode(tab and hasContentDescription("Библиотека")).assertIsSelected()
-        rule.onNodeWithText("Библиотека · UI-03").assertIsDisplayed()
+        rule.onNodeWithTag("library-search").assertIsDisplayed()
     }
 
     @Test fun aSettledSwipeSurvivesRecreationAndTheNextGesture() {
@@ -148,7 +148,7 @@ class RootPagerTest {
         rule.waitForIdle()
         rule.activityRule.scenario.recreate()
         rule.onNode(tab and hasContentDescription("Библиотека")).assertIsSelected()
-        rule.onNodeWithTag("placeholder-viewport").performTouchInput { swipeRight() }
+        rule.onNodeWithTag("library-screen").performTouchInput { swipeRight() }
         rule.waitForIdle()
         rule.onNodeWithTag("xp-card").assertIsDisplayed()
         rule.onNode(tab and hasContentDescription("Статистика")).assertIsSelected()
@@ -162,7 +162,7 @@ class RootPagerTest {
 
     @Test fun iconTapsSlideAndBackReturnsToTheFirstPage() {
         rule.onNode(tab and hasContentDescription("Библиотека")).performClick()
-        rule.onNodeWithText("Библиотека · UI-03").assertIsDisplayed()
+        rule.onNodeWithTag("library-search").assertIsDisplayed()
         rule.onAllNodesWithTag("chrome-tabs").assertCountEquals(1)
         rule.onNode(tab and hasContentDescription("Статистика")).performClick()
         rule.onNodeWithTag("xp-card").assertIsDisplayed()
@@ -211,7 +211,7 @@ class RootPagerTest {
         assertEquals(1f, progress(), 0.02f)
         rule.onNodeWithContentDescription("Настройки").assertDoesNotExist()
         rule.onNodeWithTag("xp-card").assertIsNotDisplayed()
-        rule.onNodeWithText("Библиотека · UI-03").assertDoesNotExist()
+        rule.onNodeWithTag("library-search").assertDoesNotExist()
         swipeReading { swipeLeft(durationMillis = 260) }
         rule.onNodeWithTag("xp-card").assertIsDisplayed()
         assertEquals(0f, progress(), 0.02f)

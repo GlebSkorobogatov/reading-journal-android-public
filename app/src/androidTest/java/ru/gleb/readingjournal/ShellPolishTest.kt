@@ -27,8 +27,10 @@ class ShellPolishTest {
             rule.onNodeWithText(theme).performClick()
             rule.onNodeWithContentDescription("Назад").performClick()
             rule.onNode(hasContentDescription("Библиотека") and hasClickAction()).performClick()
-            rule.onNodeWithText("Библиотека · UI-03").assertIsDisplayed()
-            assertPlaceholderCentered("Library/$theme")
+            rule.onNodeWithTag("library-search").assertIsDisplayed()
+            val search = rule.onNodeWithTag("library-search").fetchSemanticsNode().boundsInRoot
+            val settings = rule.onNodeWithContentDescription("Настройки").fetchSemanticsNode().boundsInRoot
+            assertTrue("The library starts below the top island in $theme", search.top >= settings.bottom)
             rule.onNodeWithContentDescription("Настройки").assertIsDisplayed()
             rule.onNode(hasContentDescription("Библиотека") and hasClickAction()).assertIsSelected()
             screenshot("polish-$theme-library")

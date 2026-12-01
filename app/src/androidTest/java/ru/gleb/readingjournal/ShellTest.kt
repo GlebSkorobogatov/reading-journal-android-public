@@ -14,13 +14,13 @@ class ShellTest {
     @Test fun tabsSettingsBackAndRotation() {
         rule.onNodeWithText("Не количество страниц, а глубина понимания.").assertIsDisplayed()
         rule.onNodeWithContentDescription("Библиотека").performClick()
-        rule.onNodeWithText("Библиотека · UI-03").assertIsDisplayed()
+        rule.onNodeWithTag("library-search").assertIsDisplayed()
         rule.onNode(hasContentDescription("Библиотека") and hasClickAction()).assertIsSelected()
         rule.onNodeWithContentDescription("Настройки").performClick()
         rule.activityRule.scenario.recreate()
         rule.onNodeWithText("Тема").assertIsDisplayed()
         rule.onNodeWithContentDescription("Назад").performClick()
-        rule.onNodeWithText("Библиотека · UI-03").assertIsDisplayed()
+        rule.onNodeWithTag("library-search").assertIsDisplayed()
         rule.onNode(hasContentDescription("Статистика") and hasClickAction()).performClick()
         rule.onNodeWithTag("xp-card").assertIsDisplayed()
         rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }

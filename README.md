@@ -12,7 +12,9 @@
 
 **UI-02 — ACCEPTED / MERGED.** Владелец окончательно принял «Читаю сейчас» и компактный обзор «Статистика» 27 ноября 2026 г.: Samsung Galaxy A55, 14/14 PASS, замечаний нет. Принятая сборка `0.2.0-rev02`, Head `63fea51ff8f5f8e32ba3b1dfc1fca0165ccca57e`, SHA-256 APK `c2d2732c4eb81f6d47f63d595a95ddfb90a4333920b50dcb2d5d7f921572abb6`. [Отчёт](docs/acceptance/UI-02.md). [PR №7](https://github.com/GlebSkorobogatov/reading-journal-android-public/pull/7) объединён, main `56341fbcb97f932b7c53e7e6982b9934453fb19a`.
 
-**UI-02.1 — окончательная ручная приёмка на Samsung Galaxy A55 PASS.** Владелец принял обновлённые значки без замечаний, 4/4 PASS. Проверенная сборка `0.2.1-motion` (7) имеет `SOURCE_SHA` `f5c06d0daf6370297e187bb16914020ca62a3dbd`. [PR №8](https://github.com/GlebSkorobogatov/reading-journal-android-public/pull/8) открыт. Следующая контрольная точка — Full CI на итоговом Head на API 26, 35 и 36, запуск владельцем. [Отчёт](docs/acceptance/UI-02.1.md). UI-03, UI-09 и UI-12 остаются будущими этапами.
+**UI-02.1 — ACCEPTED / MERGED.** Galaxy A55 — 4/4 PASS, Full CI — 207/207 PASS, Quick после принятого merge `5812d6897ed828a2f484b5068111c9669ed856a9` — PASS. [Приёмка PR №8](docs/acceptance/UI-02.1.md).
+
+**UI-03 — демонстрационная библиотека.** Использует локальные синтетические книги. В debug-сборке набор можно сменить через «Настройки → Наборы демонстрации». Сортировка, представление и порядок синтетических книг запоминаются локально. [Решения](docs/decisions/UI-03-library.md) · [Отчёт и сценарий Galaxy A55](docs/acceptance/UI-03.md).
 
 ## Документация и границы
 

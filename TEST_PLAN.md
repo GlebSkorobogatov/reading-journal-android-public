@@ -2,7 +2,7 @@
 
 Редакция 2.1 · REV-02 · 23 ноября 2026 г.
 
-**Статус:** REV-02 **ACCEPTED / MERGED**. UI-02 принят владельцем 27 ноября 2026 г. (сборка `63fea51ff8f5f8e32ba3b1dfc1fca0165ccca57e`, A55 14/14 PASS) и объединён через [PR №7](https://github.com/GlebSkorobogatov/reading-journal-android-public/pull/7), main `56341fbcb97f932b7c53e7e6982b9934453fb19a`. UI-02.1 прошёл ручную приёмку и ожидает Full CI. UI-03 — NOT STARTED.
+**Статус:** REV-02 **ACCEPTED / MERGED**. UI-02 принят владельцем 27 ноября 2026 г. (сборка `63fea51ff8f5f8e32ba3b1dfc1fca0165ccca57e`, A55 14/14 PASS) и объединён через [PR №7](https://github.com/GlebSkorobogatov/reading-journal-android-public/pull/7), main `56341fbcb97f932b7c53e7e6982b9934453fb19a`. UI-02.1 **ACCEPTED / MERGED**, база UI-03 `5812d6897ed828a2f484b5068111c9669ed856a9`. UI-03 прошёл ручную приёмку на Galaxy A55 (9/9 PASS) и повторный независимый аудит (PASS). Владелец разрешил Full CI.
 
 ## 0. План, а не результаты
 
@@ -14,7 +14,7 @@ JVM — чистые правила и независимые оракулы д�
 
 Fixed Clock/ZoneProvider; UTC/Asia/Yekaterinburg/Europe/Berlin, полночь, DST29.03/25.10.2026, 29.02.2024, границы недели/месяца/года. Только синтетические БД/книги/копии, фиксированный seed/locale/fontScale/плотность/источник SHA. Независимый expected не вызывает production calculator. Для UI пусто/много/0/историческое неизвестное/ошибка/успех/keyboard/scroll, обе темы и системная смена; fontScale1.0/1.3/1.5/2.0, поворот, reduced motion/TalkBack. Preview/эмулятор не заменяют A55.
 
-DOC/REPO/UI-01 и REV-01 пройдены. Принятый main после FIX-01 — `5ea3f797f42ee1576655871756b7adf33c62c734`; REV-02 объединён, текущая база UI-02 — `52bf62914dcdddd95cc60aaf3a2369efaff9d3fd`. PR №2 и PR №4 не приняты/не объединены. PR №4 на 8a5b2e0 имеет Quick/Full PASS, 22 JVM и 34 Android на каждой API26/35/36, READY FOR MANUAL ACCEPTANCE/A55 NOT RUN; это результаты прежней структуры, не тесты REV-02. UI-02 принят владельцем 27 ноября 2026 г., 14/14 PASS на Samsung Galaxy A55. UI-03 не начат. UI-READY/ FUNCTIONAL-READY/ PERSONAL-READY и 13 F-задач сохраняются; F-06/F-07 отменены.
+DOC/REPO/UI-01 и REV-01 пройдены. Принятый main после FIX-01 — `5ea3f797f42ee1576655871756b7adf33c62c734`; REV-02 объединён, текущая база UI-02 — `52bf62914dcdddd95cc60aaf3a2369efaff9d3fd`. PR №2 и PR №4 не приняты/не объединены. PR №4 на 8a5b2e0 имеет Quick/Full PASS, 22 JVM и 34 Android на каждой API26/35/36, READY FOR MANUAL ACCEPTANCE/A55 NOT RUN; это результаты прежней структуры, не тесты REV-02. UI-02 принят владельцем 27 ноября 2026 г., 14/14 PASS на Samsung Galaxy A55. UI-03 прошёл ручную приёмку на Galaxy A55 (9/9 PASS) и повторный независимый аудит (PASS). Владелец разрешил Full CI. UI-READY/ FUNCTIONAL-READY/ PERSONAL-READY и 13 F-задач сохраняются; F-06/F-07 отменены.
 
 ## 2. Сохранённые AC и отменённые проверки
 
@@ -474,7 +474,7 @@ R-27–36: F-02/13/14/15, QA-01, REL-01. Проверять факты и про
 | REV-02 | REV-02-D01–D08/A01–A03; новая документация | docs/trace/ID/AC/TASK/приложение А/суммы/CI-script tests/diff/Quick/нетронутые blobs и токены; ACCEPTED, Quick и Full PR №5 после синхронизации |
 | UI-02 | NAV-06/12–14; READ-01; ANALYTICS-02–06; LIB-06; REV2-T01–10/15–22. | карточка задачи: автоматическая проверка + A55 по scope; отчёт/явная приёмка |
 | UI-02.1 | NAV-05/06 в представлении плавающих островков, пейджера и ярлыка; NFR доступности и reduced motion. | карточка задачи: JVM/Compose сценарии скрытия, пейджера, подписей и ярлыка; Quick/Full, A55; отчёт/явная приёмка |
-| UI-03 | LIB-01–10; PAGE-01–03; NAV-08–12; NFR-03, 04, 06. | карточка задачи: автоматическая проверка + A55 по scope; отчёт/явная приёмка |
+| UI-03 | [UI03-D01–D33](docs/decisions/UI-03-library.md), LIB-01–10; PAGE-01–03; NAV-08–14; NFR-03/04/06. | [Сценарии и A55](docs/acceptance/UI-03.md), Quick и отдельно разрешённый Full |
 | UI-04 | NAV-07–12; PAGE-01–03; LIB-20; CYCLE-01; BOOKSTAT-01. | карточка задачи: автоматическая проверка + A55 по scope; отчёт/явная приёмка |
 | UI-05 | LIB-11–15, 18–22; PAGE-10–11; CYCLE-08–09. | карточка задачи: автоматическая проверка + A55 по scope; отчёт/явная приёмка |
 | UI-06 | LIB-02–03, 16–17, 23; SCOPE-04. | карточка задачи: автоматическая проверка + A55 по scope; отчёт/явная приёмка |

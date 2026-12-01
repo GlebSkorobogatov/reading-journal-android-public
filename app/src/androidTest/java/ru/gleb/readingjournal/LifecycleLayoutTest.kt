@@ -96,7 +96,7 @@ class LifecycleLayoutTest {
             assertEquals("Saved Library page in $activity (${activity.resources.configuration})", 2, savedPage)
         }
         rule.onNode(hasContentDescription("Библиотека") and hasClickAction()).assertIsSelected()
-        rule.onNodeWithText("Библиотека · UI-03").assertIsDisplayed()
+        rule.onNodeWithTag("library-search").assertIsDisplayed()
     }
 
     private fun rotate(orientation: Int) {

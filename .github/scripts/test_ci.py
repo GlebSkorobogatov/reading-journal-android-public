@@ -5,6 +5,8 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
+import tarfile
 import tempfile
 import unittest
 
@@ -53,8 +55,11 @@ class Decisions(unittest.TestCase):
                 ci.validate_policy(p)
 
     def test_future_task_floor_cannot_decrease(self):
-        previous = copy.deepcopy(POLICY);previous['minimum_compose'] = 12
-        with self.assertRaises(ValueError):ci.validate_policy(POLICY, previous)
+        for key in ('minimum_jvm', 'minimum_compose'):
+            previous = copy.deepcopy(POLICY)
+            previous[key] = POLICY[key] + 1
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                ci.validate_policy(POLICY, previous)
 
     def test_full_gate_rejects_skips_failures_cancellation_and_missing_jobs(self):
         success = {k: {'result': 'success'} for k in ['checks', 'build', 'compose']}
@@ -150,6 +155,55 @@ class GitIntegration(unittest.TestCase):
         (self.root / 'README.md').write_text('Updated fixture\n')
         self.commit()
         self.assertNotEqual(self.invoke(requested_head=self.base).returncode, 0)
+
+
+class AndroidEvidence(unittest.TestCase):
+    def setUp(self):
+        workspace = tempfile.TemporaryDirectory()
+        self.addCleanup(workspace.cleanup)
+        self.root = Path(workspace.name)
+        self.build = self.root / 'build'
+        self.archive = self.root / 'fixture.tar'
+        fixture = self.root / 'focus-restore-failure.txt'
+        fixture.write_text('Synthetic instrumentation evidence\n')
+        with tarfile.open(self.archive, 'w') as archive:
+            archive.add(fixture, arcname=f'screenshots/{fixture.name}')
+        adb = self.root / 'adb'
+        adb.write_text('''#!/usr/bin/env python3
+import os
+from pathlib import Path
+import sys
+
+if 'tar' in sys.argv:
+    if os.environ['FIXTURE_EXPORT'] != 'yes':
+        sys.exit(5)
+    sys.stdout.buffer.write(Path(os.environ['FIXTURE_TAR']).read_bytes())
+else:
+    print('Synthetic device diagnostic')
+''')
+        adb.chmod(0o755)
+
+    def invoke(self, test_exit, export=True):
+        environment = {**os.environ, 'PATH': f"{self.root}{os.pathsep}{os.environ['PATH']}",
+                       'ANDROID_TEST_BUILD_DIR': str(self.build), 'FIXTURE_TAR': str(self.archive),
+                       'FIXTURE_EXPORT': 'yes' if export else 'no'}
+        return subprocess.run(
+            [sys.executable, str(HERE / 'run_android_instrumentation.py'),
+             sys.executable, '-c', f'print("Suite output"); raise SystemExit({test_exit})'],
+            env=environment, capture_output=True, text=True, timeout=20,
+        )
+
+    def test_failed_suite_keeps_exit_code_and_failure_evidence(self):
+        result = self.invoke(7)
+        self.assertEqual(result.returncode, 7, result.stderr)
+        self.assertIn('Suite output', (self.build / 'connected-debug.log').read_text())
+        self.assertTrue((self.build / 'android-diagnostics/failure/activities.txt').is_file())
+        self.assertTrue((self.build / 'emulator-screenshots/screenshots/focus-restore-failure.txt').is_file())
+
+    def test_export_failure_cannot_hide_suite_failure_or_pass_a_successful_suite(self):
+        self.assertEqual(self.invoke(7, export=False).returncode, 7)
+        self.assertEqual(self.invoke(0, export=False).returncode, 1)
+        self.assertEqual(self.invoke(0).returncode, 0)
 
 
 if __name__ == '__main__':

@@ -118,7 +118,7 @@ class OverviewTest {
         rule.activityRule.scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)
         rule.onNodeWithTag("overview-ReadingRecords").assertIsDisplayed()
         select("Библиотека")
-        rule.onNodeWithText("Библиотека · UI-03").assertIsDisplayed()
+        rule.onNodeWithTag("library-search").assertIsDisplayed()
         back()
         rule.onNodeWithTag("record-extra-12").assertIsDisplayed()
     }
