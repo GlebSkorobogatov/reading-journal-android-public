@@ -24,12 +24,19 @@ class BookScreenTest {
 
     @Test fun readingOpensItsEditionWithExpandedCoverAndSeparateProgress() {
         rule.onNodeWithText("Закладка", substring = true).assertDoesNotExist()
+        node("reached-atlas").performScrollTo()
+        rule.onNodeWithText("Рубеж 200 / 300 стр.: 67%").assertIsDisplayed()
         open("atlas")
         node("book-details-atlas").assertIsDisplayed()
         tab("reading").assertIsSelected()
         node("book-cover").assertWidthIsEqualTo(160.dp).assertHeightIsEqualTo(240.dp).assertHasNoClickAction()
         node("book-progress-label").assertTextEquals("200 из 300 стр. — 67%")
         node("book-progress-track").assertHasNoClickAction()
+        assertEquals(2f / 3, node("book-progress-track").fetchSemanticsNode()
+            .config[SemanticsProperties.ProgressBarRangeInfo].current, .00001f)
+        rule.onNode(hasContentDescription("Подтверждено 12 страниц") and
+            hasAnyAncestor(hasTestTag("book-history-2026-11-18"))).assertIsDisplayed()
+        LibraryTestTrace("ui04-history").use { it.capture("ui04-history-light") }
         rule.onNodeWithText("Закладка", substring = true).assertDoesNotExist()
         rule.onNodeWithTag("chrome-tabs").assertDoesNotExist()
         node("book-back").assertWidthIsEqualTo(48.dp).assertHeightIsEqualTo(48.dp)
@@ -51,6 +58,19 @@ class BookScreenTest {
         node("book-back").performClick()
         node("library-scroll").assertIsDisplayed()
         rule.onNodeWithText("Закладка", substring = true).assertDoesNotExist()
+    }
+
+    @Test fun libraryAndBookRoundTheSameFractionWhileTrackKeepsTheOriginalRatio() {
+        rule.onNode(hasContentDescription("Библиотека") and hasClickAction()).performClick()
+        rule.onNode(hasContentDescription("Список") and hasClickAction()).performClick()
+        val card = "library-book-library-4"
+        node("library-scroll").performScrollToNode(hasTestTag(card))
+        rule.onNode(hasText("50%") and hasAnyAncestor(hasTestTag(card)), useUnmergedTree = true)
+            .assertIsDisplayed()
+        node(card).performClick()
+        node("book-progress-label").assertTextEquals("124 из 249 стр. — 50%")
+        assertEquals(124f / 249, node("book-progress-track").fetchSemanticsNode()
+            .config[SemanticsProperties.ProgressBarRangeInfo].current, .00001f)
     }
 
     @Test fun informationKeepsTheVisitAndAReopeningStartsFromReading() {
@@ -178,6 +198,101 @@ class BookScreenTest {
         tab("notes").assertIsSelected()
         node("book-pager").performTouchInput { swipeRight() }
         tab("statistics").assertIsSelected()
+    }
+
+    @Test fun physicalTabTapsDuringPagerSettleAndAfterCancelledDragSelectTheLastTab() {
+        open("coast")
+        val firstIndicator = bounds("book-tab-indicator").left
+        rule.mainClock.autoAdvance = false
+        try {
+            node("book-header").performTouchInput {
+                down(Offset(width * .86f, height * .35f))
+                moveBy(Offset(-width * .67f, -height * .08f), delayMillis = 200)
+                moveBy(Offset(-1f, 0f), delayMillis = 170)
+                up()
+            }
+            rule.mainClock.advanceTimeBy(48)
+            assertTrue(bounds("book-tab-indicator").left > firstIndicator)
+            tab("notes").performTouchInput { click(center) }
+            rule.mainClock.advanceTimeBy(900)
+            tab("notes").assertIsSelected()
+            rule.onNodeWithText("Записей пока нет").assertIsDisplayed()
+
+            node("book-header").performTouchInput {
+                down(Offset(width * .35f, height * .6f))
+                moveBy(Offset(width * .28f, -height * .12f), delayMillis = 180)
+                cancel()
+            }
+            rule.mainClock.advanceTimeByFrame()
+            tab("statistics").performTouchInput { click(center) }
+            tab("notes").performTouchInput { click(center) }
+            tab("reading").performTouchInput { click(center) }
+            rule.mainClock.advanceTimeBy(900)
+            tab("reading").assertIsSelected()
+            rule.onNodeWithText("Записей чтения пока нет").assertIsDisplayed()
+        } finally {
+            rule.mainClock.autoAdvance = true
+        }
+    }
+
+    @Test fun aVerticalHeaderDragCanStartDuringHorizontalDovetail() {
+        open("coast")
+        rule.mainClock.autoAdvance = false
+        try {
+            node("book-header").performTouchInput {
+                down(Offset(width * .85f, height * .68f))
+                moveBy(Offset(-width * .67f, 0f), delayMillis = 200)
+                up()
+            }
+            rule.mainClock.advanceTimeBy(48)
+            val expanded = bounds("book-cover").width
+            node("book-header").performTouchInput {
+                down(Offset(width * .55f, height * .68f))
+                moveBy(Offset(20.dp.toPx(), -76.dp.toPx()), delayMillis = 200)
+            }
+            rule.mainClock.advanceTimeByFrame()
+            assertTrue("A new vertical drag must shrink the cover while the finger is still down",
+                bounds("book-cover").width < expanded - 1f)
+            node("book-header").performTouchInput { cancel() }
+            rule.mainClock.advanceTimeBy(900)
+            tab("reading").performTouchInput { click(center) }
+            rule.mainClock.advanceTimeBy(900)
+            tab("reading").assertIsSelected()
+        } finally {
+            rule.mainClock.autoAdvance = true
+        }
+    }
+
+    @Test fun diagonalDragsOnEmptyContentKeepTheirFirstAxisThroughAChangeOfDirection() {
+        open("coast")
+        tab("notes").performClick().assertIsSelected()
+        val full = bounds("book-cover").width
+        val indicatorX = bounds("book-tab-indicator").left
+        val empty = node("book-content-notes")
+        empty.performTouchInput {
+            down(Offset(width * .86f, height * .78f))
+            moveBy(Offset(-24.dp.toPx(), -164.dp.toPx()), delayMillis = 200)
+        }
+        assertTrue(bounds("book-cover").width < full)
+        empty.performTouchInput { moveBy(Offset(-width * .53f, 18.dp.toPx()), delayMillis = 160) }
+        assertEquals(indicatorX, bounds("book-tab-indicator").left, 1f)
+        empty.performTouchInput { moveBy(Offset(-1f, 0f), delayMillis = 400); up() }
+        tab("notes").assertIsSelected()
+        node("book-cover").assertWidthIsEqualTo(40.dp)
+
+        val chromeTop = bounds("book-header").top
+        empty.performTouchInput {
+            down(Offset(width * .12f, height * .67f))
+            moveBy(Offset(width * .28f, -23.dp.toPx()), delayMillis = 180)
+            moveBy(Offset(width * .40f, -114.dp.toPx()), delayMillis = 160)
+        }
+        assertTrue(bounds("book-tab-indicator").left < indicatorX)
+        assertEquals(chromeTop, bounds("book-header").top, 1f)
+        node("book-cover").assertWidthIsEqualTo(40.dp)
+        node("book-pager").performTouchInput { moveBy(Offset(1f, 0f), delayMillis = 400); up() }
+        tab("statistics").assertIsSelected()
+        tab("reading").performTouchInput { click(center) }
+        tab("reading").assertIsSelected()
     }
 
     @Test fun recentTabChoiceAndContextSurviveActivityRecreation() {

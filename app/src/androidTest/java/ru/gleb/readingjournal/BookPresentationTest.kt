@@ -1,0 +1,94 @@
+package ru.gleb.readingjournal
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
+import java.time.LocalDate
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+import ru.gleb.readingjournal.app.ThemeMode
+import ru.gleb.readingjournal.ui.book.BookHistoryCard
+import ru.gleb.readingjournal.ui.book.BookReadingSample
+import ru.gleb.readingjournal.ui.designsystem.JournalTheme
+import ru.gleb.readingjournal.ui.overview.ConfirmedPagesIndicator
+import ru.gleb.readingjournal.ui.overview.QuantityUi
+
+class BookPresentationTest {
+    @get:Rule val rule = createComposeRule()
+
+    @Test fun historyKeepsDateRangeAndActualContributionSeparateInBothThemes() {
+        val theme = mutableStateOf(ThemeMode.LIGHT)
+        val scale = mutableFloatStateOf(1f)
+        val entry = mutableStateOf(BookReadingSample(LocalDate.of(2026, 11, 18), 189..200, 7))
+        rule.setContent {
+            val density = Density(LocalDensity.current.density, scale.floatValue)
+            CompositionLocalProvider(LocalDensity provides density) {
+                JournalTheme(theme.value) {
+                    Box(Modifier.width(310.dp)) { BookHistoryCard(entry.value) }
+                }
+            }
+        }
+        val date = rule.onNodeWithText("18 ноября 2026")
+        val range = rule.onNodeWithText("Страницы 189–200")
+        val contribution = rule.onNodeWithContentDescription("Подтверждено 7 страниц")
+        for (mode in listOf(ThemeMode.LIGHT, ThemeMode.DARK)) {
+            rule.runOnIdle { theme.value = mode }
+            date.assertIsDisplayed()
+            range.assertIsDisplayed()
+            contribution.assertIsDisplayed().assertHasNoClickAction()
+            assertTrue(date.fetchSemanticsNode().boundsInWindow.bottom < range.fetchSemanticsNode().boundsInWindow.top)
+            assertTrue(range.fetchSemanticsNode().boundsInWindow.right <=
+                contribution.fetchSemanticsNode().boundsInWindow.left)
+        }
+        rule.runOnIdle {
+            scale.floatValue = 2f
+            entry.value = entry.value.copy(range = 123456789..987654321, pageCount = 123456789)
+        }
+        rule.onNodeWithText("Страницы 123456789–987654321").assertIsDisplayed()
+        rule.onNodeWithContentDescription("Подтверждено 123 456 789 страниц").assertIsDisplayed()
+    }
+
+    @Test fun confirmedTotalPreservesExactZeroUnknownAndMinimumInBothThemes() {
+        val theme = mutableStateOf(ThemeMode.LIGHT)
+        val quantity = mutableStateOf(QuantityUi(168))
+        rule.setContent {
+            val density = Density(LocalDensity.current.density, 2f)
+            CompositionLocalProvider(LocalDensity provides density) {
+                JournalTheme(theme.value) {
+                    Column(Modifier.width(310.dp)) {
+                        ConfirmedPagesIndicator(quantity.value, Modifier.testTag("confirmed-sample"))
+                    }
+                }
+            }
+        }
+        val label = "Подтверждённые страницы текущего цикла"
+        for (mode in listOf(ThemeMode.LIGHT, ThemeMode.DARK)) {
+            rule.runOnIdle { theme.value = mode }
+            for ((input, expected) in listOf(
+                QuantityUi(168) to "168 страниц",
+                QuantityUi(1_234_567) to "1 234 567 страниц",
+                QuantityUi(0) to "0 страниц",
+                QuantityUi(null, "Сохранилась неполная история") to "значение неизвестно. Сохранилась неполная история",
+                QuantityUi(12, "Подтверждена только часть диапазонов") to "не менее 12 страниц. Подтверждена только часть диапазонов",
+            )) {
+                rule.runOnIdle { quantity.value = input }
+                rule.onNodeWithTag("confirmed-sample").assertIsDisplayed().assertHasNoClickAction()
+                    .assertContentDescriptionEquals("$label, $expected")
+                val count = expected.substringBefore(" страниц").removePrefix("не менее ")
+                rule.onNodeWithText(if (input.value == null) "—" else count, useUnmergedTree = true)
+                    .assertIsDisplayed()
+            }
+        }
+    }
+}

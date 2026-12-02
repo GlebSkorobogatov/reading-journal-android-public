@@ -7,7 +7,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.pager.PagerDefaults
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
@@ -141,7 +141,8 @@ class BookAccessibilityTest {
         lateinit var bookPager: PagerState
         rule.setContent {
             val pager = rememberPagerState { BookTab.entries.size }
-            BookPager(pager, PagerDefaults.flingBehavior(pager), Modifier.fillMaxSize()) { index ->
+            val input = rememberBookPageScroll(pager, spring())
+            BookPager(pager, Modifier.fillMaxSize().bookSwipe(input), input) { index ->
                 SideEffect { bookPager = pager }
                 if (index == 0) {
                     val scroll = rememberScrollState()

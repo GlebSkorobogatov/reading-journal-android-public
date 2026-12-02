@@ -45,13 +45,35 @@ class OverviewTest {
             SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Заглушка обложки: Б"))
     }
 
-    @Test fun pinControlsReorderAndLastBookRemainsReachable() {
+    @Test fun pinControlsReorderAndLastBookRemainsReachable(): Unit = LibraryTestTrace("ui04-pins").use { trace ->
         demo(DemoScenario.MANY)
+        rule.onNodeWithTag("pin-up-garden").assertDoesNotExist()
+        rule.onNodeWithTag("pin-down-garden").assertDoesNotExist()
+        val toggle = rule.onNodeWithTag("pin-order-toggle")
+        toggle.assertTextEquals("Изменить порядок")
+        trace.capture("ui04-pins-normal")
+        toggle.assertTextEquals("Изменить порядок").assertHasClickAction().performClick()
+        toggle.assertTextEquals("Готово")
+        rule.onNodeWithTag("pin-up-garden").showBookPart("pin-up-garden").assertIsNotEnabled()
+        trace.capture("ui04-pins-reordering")
         rule.onNodeWithTag("pin-down-garden").showBookPart("pin-down-garden").assertIsEnabled().performClick()
         assertEquals(listOf("atlas", "garden"),
             model().state.value.reading.pins.map { it.value })
         rule.onNodeWithTag("pin-up-atlas").showBookPart("pin-up-atlas").assertIsNotEnabled()
-        rule.onNodeWithTag("record-extra-12").showBookPart("record-extra-12").performClick()
+        rule.onNodeWithTag("pin-order-toggle").showBookPart("pin-order-toggle").performClick()
+        toggle.assertTextEquals("Изменить порядок")
+        rule.onNodeWithTag("pin-up-atlas").assertDoesNotExist()
+        assertEquals(listOf("atlas", "garden"), model().state.value.reading.pins.map { it.value })
+        val last = model().state.value.reading.books.size
+        rule.onNodeWithTag("reading-feed").performScrollToIndex(last)
+        val record = rule.onNodeWithTag("record-extra-12").assertIsDisplayed()
+        record.performTouchInput { click(center) }
+        try {
+            rule.onNodeWithTag("record-destination-extra-12-extra-cycle-12").assertIsDisplayed()
+        } catch (failure: AssertionError) {
+            runCatching { trace.capture("ui04-last-book-failure") }.exceptionOrNull()?.let(failure::addSuppressed)
+            throw failure
+        }
         rule.onNodeWithText("Письма с севера · 12").assertIsDisplayed()
         back()
         rule.onNodeWithTag("record-extra-12").assertIsDisplayed()

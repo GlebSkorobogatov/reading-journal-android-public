@@ -4,6 +4,7 @@ import java.text.Collator
 import java.time.LocalDate
 import java.util.Locale
 import ru.gleb.readingjournal.ui.designsystem.ReadingStatus
+import ru.gleb.readingjournal.ui.designsystem.ReachedProgress
 import ru.gleb.readingjournal.ui.overview.BookId
 
 internal data class LibraryTag(val id: String, val label: String)
@@ -60,8 +61,9 @@ internal data class LibraryBook(
     val cycles: List<DemoCycle> = emptyList(),
     val cover: Int? = null,
 ) {
-    val progress: Float get() = reached.toFloat() / pages
-    val percent: Int get() = (reached.toLong() * 100 / pages).toInt()
+    private val reachedProgress = ReachedProgress(reached, pages)
+    val progress: Float get() = checkNotNull(reachedProgress.fraction)
+    val percent: Int get() = checkNotNull(reachedProgress.percent)
     val rating: Double? get() = cycles.filter { it.rating != null }.maxByOrNull { it.ordinal }?.rating
 }
 

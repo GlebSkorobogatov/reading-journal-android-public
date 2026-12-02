@@ -6,9 +6,11 @@ import ru.gleb.readingjournal.demo.DemoScenario
 import ru.gleb.readingjournal.demo.ReadingDemoFixtures
 import ru.gleb.readingjournal.ui.book.*
 import ru.gleb.readingjournal.ui.designsystem.ReadingStatus
+import ru.gleb.readingjournal.ui.designsystem.ReachedProgress
 import ru.gleb.readingjournal.ui.library.LibraryFixtures
 import ru.gleb.readingjournal.ui.library.LibraryScenario
 import ru.gleb.readingjournal.ui.overview.BookId
+import ru.gleb.readingjournal.ui.overview.QuantityUi
 
 class BookDetailsTest {
     private val library = LibraryFixtures.books(LibraryScenario.MANY)
@@ -27,15 +29,17 @@ class BookDetailsTest {
     @Test fun historyCountsOnlyConfirmedIntervalsWithinReachedPages() {
         for (fixture in library) {
             val book = book(fixture.id.value)
-            assertEquals(fixture.confirmedPages, book.confirmedPages)
+            assertEquals(fixture.confirmedPages, book.confirmed.value)
+            assertEquals(fixture.confirmedPages, book.history.sumOf { it.pageCount })
             val confirmed = book.history.flatMap { it.range }
             assertEquals(confirmed.size, confirmed.toSet().size)
             assertTrue(confirmed.all { it in 1..fixture.reached })
             assertEquals(book.history.size, book.history.map { it.date }.distinct().size)
         }
-        assertEquals(41, book("library-1").confirmedPages)
+        assertEquals(41, book("library-1").confirmed.value)
         assertEquals(180, book("library-1").progress.reached)
-        assertEquals(168, book("atlas").confirmedPages)
+        assertEquals(168, book("atlas").confirmed.value)
+        assertEquals(168, book("atlas").history.sumOf { it.pageCount })
     }
 
     @Test fun distinguishesUnknownProgressAndConfirmedZero() {
@@ -43,9 +47,26 @@ class BookDetailsTest {
         val details = checkNotNull(findBookDetails(unknown.id, library, listOf(unknown)))
         assertNull(details.progress.fraction)
         assertEquals("Достигнутый рубеж неизвестен", details.progress.label)
+        assertEquals(QuantityUi(0), details.confirmed)
+        val partial = QuantityUi(null, "Сохранилась неполная история")
+        val incomplete = unknown.copy(confirmedPages = partial)
+        assertEquals(partial, findBookDetails(incomplete.id, library, listOf(incomplete))?.confirmed)
         assertEquals(0f, book("library-2").progress.fraction)
-        assertNull(BookProgress(12, null).fraction)
-        assertNull(BookProgress(null, 300).fraction)
+        assertNull(ReachedProgress(12, null).fraction)
+        assertNull(ReachedProgress(null, 300).fraction)
+    }
+
+    @Test fun reachedPercentRoundsExactlyWithoutChangingTheTrackFraction() {
+        assertEquals(67, ReachedProgress(200, 300).percent)
+        assertEquals(2f / 3, checkNotNull(ReachedProgress(200, 300).fraction), .00001f)
+        assertEquals(33, ReachedProgress(100, 300).percent)
+        assertEquals(36, ReachedProgress(180, 500).percent)
+        assertEquals(0, ReachedProgress(0, 243).percent)
+        assertEquals(13, ReachedProgress(1, 8).percent)
+        assertEquals(100, ReachedProgress(Int.MAX_VALUE, Int.MAX_VALUE).percent)
+        assertNull(ReachedProgress(0, null).percent)
+        assertNull(ReachedProgress(null, 243).percent)
+        assertEquals(67, library.first().copy(reached = 200, pages = 300).percent)
     }
 
     @Test fun progressDoesNotChangeStatusAndStatusDoesNotInventProgress() {

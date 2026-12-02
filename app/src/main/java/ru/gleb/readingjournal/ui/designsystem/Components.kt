@@ -120,10 +120,14 @@ fun JournalField(value: String, onValueChange: (String) -> Unit, label: String,
 }
 
 @Composable
-fun JournalProgress(value: Float?, description: String, modifier: Modifier = Modifier) {
+fun JournalProgress(value: Float?, description: String, modifier: Modifier = Modifier) =
+    JournalProgress(value, value?.let { (it * 100).toInt() }, description, modifier)
+
+@Composable
+internal fun JournalProgress(value: Float?, percent: Int?, description: String, modifier: Modifier = Modifier) {
     require(value == null || value in 0f..1f)
     Column(modifier, verticalArrangement = Arrangement.spacedBy(Space.sm)) {
-        Text(if (value == null) "— · $description: неизвестно" else "$description: ${(value * 100).toInt()}%",
+        Text(if (percent == null) "— · $description: неизвестно" else "$description: $percent%",
             style = JournalType.secondary)
         JournalProgressTrack(value, description)
     }

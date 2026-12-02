@@ -21,6 +21,8 @@ app/build.gradle.kts
 app/lint.xml
 app/src/androidTest/java/ru/gleb/readingjournal/AccessibilityMatrixTest.kt
 app/src/androidTest/java/ru/gleb/readingjournal/BookAccessibilityTest.kt
+app/src/androidTest/java/ru/gleb/readingjournal/BookInteractionTest.kt
+app/src/androidTest/java/ru/gleb/readingjournal/BookPresentationTest.kt
 app/src/androidTest/java/ru/gleb/readingjournal/BookRouteTest.kt
 app/src/androidTest/java/ru/gleb/readingjournal/BookScreenTest.kt
 app/src/androidTest/java/ru/gleb/readingjournal/FloatingChromeScaleTest.kt
@@ -51,12 +53,14 @@ app/src/main/java/ru/gleb/readingjournal/demo/ReadingDemoViewModel.kt
 app/src/main/java/ru/gleb/readingjournal/ui/book/BookDetailsModel.kt
 app/src/main/java/ru/gleb/readingjournal/ui/book/BookHeader.kt
 app/src/main/java/ru/gleb/readingjournal/ui/book/BookScreen.kt
+app/src/main/java/ru/gleb/readingjournal/ui/book/BookSwipe.kt
 app/src/main/java/ru/gleb/readingjournal/ui/book/BookVisit.kt
 app/src/main/java/ru/gleb/readingjournal/ui/designsystem/ChromeMotion.kt
 app/src/main/java/ru/gleb/readingjournal/ui/designsystem/Components.kt
 app/src/main/java/ru/gleb/readingjournal/ui/designsystem/CoverInitial.kt
 app/src/main/java/ru/gleb/readingjournal/ui/designsystem/FloatingChrome.kt
 app/src/main/java/ru/gleb/readingjournal/ui/designsystem/LineIcon.kt
+app/src/main/java/ru/gleb/readingjournal/ui/designsystem/ReachedProgress.kt
 app/src/main/java/ru/gleb/readingjournal/ui/designsystem/Theme.kt
 app/src/main/java/ru/gleb/readingjournal/ui/library/LibraryControls.kt
 app/src/main/java/ru/gleb/readingjournal/ui/library/LibraryFixtures.kt

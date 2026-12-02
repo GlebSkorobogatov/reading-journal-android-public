@@ -13,7 +13,7 @@ data class ReadingBook(
     val author: String,
     val reachedPage: Int?,
     val totalPages: Int?,
-    val confirmedPages: Int,
+    val confirmedPages: QuantityUi,
     val activityOrder: Int,
     @param:DrawableRes val cover: Int? = null,
     val status: ReadingStatus = ReadingStatus.READING,

@@ -24,11 +24,11 @@ internal data class ReadingDemoFixture(
 
 internal object ReadingDemoFixtures {
     private val atlas = ReadingBook(BookId("atlas"), CycleId("atlas-2"), "Атлас тихих открытий",
-        "Анна Северная", 200, 300, 168, 2, R.drawable.demo_cover_atlas)
+        "Анна Северная", 200, 300, QuantityUi(168), 2, R.drawable.demo_cover_atlas)
     private val garden = ReadingBook(BookId("garden"), CycleId("garden-1"), "Сад между строк",
-        "Михаил Лист", 120, 240, 120, 3, R.drawable.demo_cover_garden)
+        "Михаил Лист", 120, 240, QuantityUi(120), 3, R.drawable.demo_cover_garden)
     private val coast = ReadingBook(BookId("coast"), CycleId("coast-1"), "Берег новых историй",
-        "Елена Маяк", 18, 180, 0, 1)
+        "Елена Маяк", 18, 180, QuantityUi(0), 1)
     private val later = coast.copy(id = BookId("later"), cycleId = CycleId("later-1"),
         title = "Книга на потом", status = ReadingStatus.WANTED, activityOrder = 100)
     private val standard = listOf(atlas, garden, coast, later)
