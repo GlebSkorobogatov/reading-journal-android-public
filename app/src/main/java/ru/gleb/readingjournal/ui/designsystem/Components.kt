@@ -20,7 +20,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /** Stateless components; no repositories, activities or persistent data. */
@@ -118,25 +120,35 @@ fun JournalField(value: String, onValueChange: (String) -> Unit, label: String,
 }
 
 @Composable
-fun JournalProgress(value: Float?, description: String, modifier: Modifier = Modifier) {
+fun JournalProgress(value: Float?, description: String, modifier: Modifier = Modifier) =
+    JournalProgress(value, value?.let { (it * 100).toInt() }, description, modifier)
+
+@Composable
+internal fun JournalProgress(value: Float?, percent: Int?, description: String, modifier: Modifier = Modifier) {
     require(value == null || value in 0f..1f)
-    val c = LocalJournalColors.current
     Column(modifier, verticalArrangement = Arrangement.spacedBy(Space.sm)) {
-        Text(if (value == null) "— · $description: неизвестно" else "$description: ${(value * 100).toInt()}%",
+        Text(if (percent == null) "— · $description: неизвестно" else "$description: $percent%",
             style = JournalType.secondary)
-        // Unknown is a static track, never an indefinite loading animation or a false zero.
-        Box(Modifier.fillMaxWidth().height(Metric.progress).clip(JournalShape.capsule)
-            .background(c.progressTrack).semantics {
-                if (value == null) stateDescription = "$description: значение неизвестно"
-                else progressBarRangeInfo = ProgressBarRangeInfo(value, 0f..1f)
-            }) {
-            if (value != null) Box(Modifier.fillMaxWidth(value).fillMaxHeight().background(c.accent))
-        }
+        JournalProgressTrack(value, description)
+    }
+}
+
+@Composable
+internal fun JournalProgressTrack(value: Float?, description: String, modifier: Modifier = Modifier,
+    thickness: Dp = Metric.progress) {
+    val colors = LocalJournalColors.current
+    // Unknown progress uses the static track and has no announced numeric range.
+    Box(modifier.fillMaxWidth().height(thickness).clip(JournalShape.capsule)
+        .background(colors.progressTrack).semantics {
+            if (value == null) stateDescription = "$description: значение неизвестно"
+            else progressBarRangeInfo = ProgressBarRangeInfo(value, 0f..1f)
+        }) {
+        if (value != null) Box(Modifier.fillMaxWidth(value).fillMaxHeight().background(colors.accent))
     }
 }
 @Composable
 fun JournalCover(title: String, author: String, stableKey: String, modifier: Modifier = Modifier,
-    painter: Painter? = null) {
+    painter: Painter? = null, initialStyle: TextStyle = JournalType.book) {
     val index = (stableKey.hashCode().toLong() and 0x7fffffff) % CoverColors.size
     val initial = coverInitial(title)
     Box(modifier.aspectRatio(Metric.coverRatio).clip(JournalShape.control)
@@ -146,7 +158,7 @@ fun JournalCover(title: String, author: String, stableKey: String, modifier: Mod
         }, contentAlignment = Alignment.Center) {
         if (painter != null) Image(painter, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
         else Text(initial, Modifier.clearAndSetSemantics {}, color = CoverText,
-            style = JournalType.book)
+            style = initialStyle)
     }
 }
 @Composable

@@ -14,7 +14,9 @@
 
 **UI-02.1 — ACCEPTED / MERGED.** Galaxy A55 — 4/4 PASS, Full CI — 207/207 PASS, Quick после принятого merge `5812d6897ed828a2f484b5068111c9669ed856a9` — PASS. [Приёмка PR №8](docs/acceptance/UI-02.1.md).
 
-**UI-03 — демонстрационная библиотека.** Использует локальные синтетические книги. В debug-сборке набор можно сменить через «Настройки → Наборы демонстрации». Сортировка, представление и порядок синтетических книг запоминаются локально. [Решения](docs/decisions/UI-03-library.md) · [Отчёт и сценарий Galaxy A55](docs/acceptance/UI-03.md).
+**UI-03 — ACCEPTED / MERGED.** Galaxy A55 9/9 и Full CI 295/295 PASS, main `fc2c5c94894234d4dd02f1dedcb08e0c4870e058`. Демонстрационная библиотека. Использует локальные синтетические книги. В debug-сборке набор можно сменить через «Настройки → Наборы демонстрации». Сортировка, представление и порядок синтетических книг запоминаются локально. [Решения](docs/decisions/UI-03-library.md) · [Отчёт и сценарий Galaxy A55](docs/acceptance/UI-03.md).
+
+**UI-04 — демонстрационная карточка книги, приёмка отдельно.** Открывается из «Читаю сейчас» и библиотеки. Вкладки «Чтение», «Статистика», «Записи» используют демонстрационные данные. Рубеж в шапке, подтверждённые страницы и техническая опора имеют разные назначения. [Решения UI-04](docs/decisions/UI-04-book-details.md) · [REV-03](docs/decisions/REV-03-book-progress.md) · [Чек-лист Galaxy A55](docs/acceptance/UI-04.md)
 
 ## Документация и границы
 
@@ -28,7 +30,7 @@
 
 ```sh
 ./gradlew :app:assembleDebug :app:lintDebug :app:testDebugUnitTest :app:assembleDebugAndroidTest
-python3 .github/scripts/verify_test_results.py app/build/test-results/testDebugUnitTest --minimum 8
+python3 .github/scripts/verify_test_results.py app/build/test-results/testDebugUnitTest --minimum 61
 python3 .github/scripts/verify_docs.py
 python3 -m unittest discover -s .github/scripts -p 'test_*.py' -v
 git diff --check
@@ -38,10 +40,10 @@ git diff --check
 
 ```sh
 ./gradlew :app:connectedDebugAndroidTest -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true
-python3 .github/scripts/verify_test_results.py app/build/outputs/androidTest-results/connected/debug --minimum 17
+python3 .github/scripts/verify_test_results.py app/build/outputs/androidTest-results/connected/debug --minimum 110
 ```
 
-Debug APK: `app/build/outputs/apk/debug/app-debug.apk`, applicationId `ru.gleb.readingjournal`, versionName **0.2.1-motion**, versionCode **7**. Принятая сборка UI-02 остаётся `0.2.0-rev02`, versionCode 5. В Windows использовать `gradlew.bat` и Python 3.12+. Debug-сборка не является публичным релизом или готовым рабочим дневником.
+Файл debug APK — `app/build/outputs/apk/debug/app-debug.apk`. applicationId `ru.gleb.readingjournal`, versionName **0.4.1-book-details**, versionCode **11**. История принятых сборок хранится в отчётах этапов. Для Windows использовать `gradlew.bat` и Python 3.12+. Debug-сборка предназначена для проверки демонстрации.
 
 ## CI и приёмка
 

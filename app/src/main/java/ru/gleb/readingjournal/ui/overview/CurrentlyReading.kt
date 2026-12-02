@@ -4,18 +4,25 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import ru.gleb.readingjournal.R
 import ru.gleb.readingjournal.ui.designsystem.*
 
 const val ReadingSubtitle = "Не количество страниц, а глубина понимания."
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun CurrentlyReading(
     state: CurrentlyReadingUi,
@@ -26,12 +33,19 @@ fun CurrentlyReading(
     onMovePin: (BookId, Direction) -> Unit,
 ) {
     val chrome = LocalChromeObstruction.current
+    val canReorder = state.pins.size > 1
+    var editingOrder by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(canReorder) { if (!canReorder) editingOrder = false }
     LazyColumn(Modifier.chromeScroll().fillMaxSize().testTag("reading-feed"), state = scroll,
         contentPadding = PaddingValues(start = Space.lg, end = Space.lg, top = chrome.top, bottom = chrome.bottom),
         verticalArrangement = Arrangement.spacedBy(Space.md)) {
         item(key = "subtitle") {
             Text(ReadingSubtitle, Modifier.testTag("reading-subtitle"), style = JournalType.secondary,
                 color = LocalJournalColors.current.textSecondary)
+            if (canReorder) {
+                JournalButton(if (editingOrder) "Готово" else "Изменить порядок",
+                    { editingOrder = !editingOrder }, Modifier.testTag("pin-order-toggle"), kind = ButtonKind.TEXT)
+            }
         }
         if (state.books.isEmpty()) {
             item(key = "empty") {
@@ -40,7 +54,7 @@ fun CurrentlyReading(
             }
         }
         items(state.books, key = { it.id.value }) { book ->
-            ReadingCard(book, state.pins.indexOf(book.id), state.pins.lastIndex,
+            ReadingCard(book, state.pins.indexOf(book.id), state.pins.lastIndex, canReorder && editingOrder,
                 onOpenBook = { onOpenBook(book.id) },
                 onRecord = { onRecord(book.id, book.cycleId) },
                 onTogglePin = { onTogglePin(book.id) },
@@ -55,6 +69,7 @@ private fun ReadingCard(
     book: ReadingBook,
     pinIndex: Int,
     lastPin: Int,
+    editingOrder: Boolean,
     onOpenBook: () -> Unit,
     onRecord: () -> Unit,
     onTogglePin: () -> Unit,
@@ -73,25 +88,56 @@ private fun ReadingCard(
                 Text(book.title, Modifier.semantics { heading() }, style = JournalType.card)
                 Text(book.author, style = JournalType.secondary, color = colors.textSecondary)
                 JournalStatus(book.status)
-                Text("Закладка: ${book.bookmark} / ${book.totalPages} стр.",
-                    Modifier.testTag("bookmark-$id"), style = JournalType.caption, color = colors.textSecondary)
             }
         }
-        JournalProgress(book.reachedPage.toFloat() / book.totalPages, "Рубеж ${book.reachedPage} / ${book.totalPages} стр.",
-            Modifier.testTag("reached-$id"))
-        Text("Подтверждено в текущем цикле: ${book.confirmedPages} стр.",
-            Modifier.testTag("confirmed-$id"), style = JournalType.caption, color = colors.textSecondary)
+        val progress = ReachedProgress(book.reachedPage, book.totalPages)
+        JournalProgress(
+            progress.fraction,
+            progress.percent,
+            if (progress.percent != null) "Рубеж ${progress.reached} / ${progress.pages} стр." else "Достигнутый рубеж",
+            Modifier.testTag("reached-$id"),
+        )
+        ConfirmedPagesIndicator(book.confirmedPages, Modifier.testTag("confirmed-$id"))
         JournalButton("Записать чтение", onRecord, Modifier.fillMaxWidth().testTag("record-$id"))
         FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
             JournalButton("Открыть книгу", onOpenBook, Modifier.testTag("open-$id"), kind = ButtonKind.TEXT)
             JournalButton(if (pinned) "Открепить" else "Закрепить", onTogglePin,
                 Modifier.testTag("pin-$id"), kind = ButtonKind.TEXT)
-            if (pinned && lastPin > 0) {
+            if (pinned && editingOrder) {
                 JournalButton("Выше", { onMovePin(Direction.PREVIOUS) }, Modifier.testTag("pin-up-$id"),
                     enabled = pinIndex > 0, kind = ButtonKind.TEXT)
                 JournalButton("Ниже", { onMovePin(Direction.NEXT) }, Modifier.testTag("pin-down-$id"),
                     enabled = pinIndex < lastPin, kind = ButtonKind.TEXT)
             }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun ConfirmedPagesIndicator(quantity: QuantityUi, modifier: Modifier = Modifier) {
+    val colors = LocalJournalColors.current
+    val count = quantity.value
+    val minimum = count != null && quantity.explanation != null
+    val value = count?.let(::formatCount) ?: "—"
+    val spoken = if (count == null) "значение неизвестно" else {
+        val unit = plural(count, "страница", "страницы", "страниц")
+        (if (minimum) "не менее " else "") + "$value $unit"
+    }
+    FlowRow(modifier.fillMaxWidth().clearAndSetSemantics {
+        contentDescription = listOfNotNull("Подтверждённые страницы текущего цикла, $spoken",
+            quantity.explanation).joinToString(". ")
+    }, horizontalArrangement = Arrangement.spacedBy(Space.md),
+        verticalArrangement = Arrangement.spacedBy(Space.xs), itemVerticalAlignment = Alignment.CenterVertically) {
+        Row(horizontalArrangement = Arrangement.spacedBy(Space.xs), verticalAlignment = Alignment.CenterVertically) {
+            Icon(painterResource(R.drawable.ic_closed_book), contentDescription = null,
+                modifier = Modifier.size(Metric.compactIcon), tint = colors.accent)
+            Text(value, style = JournalType.number, color = colors.accent)
+        }
+        Text(if (minimum) "Подтверждённые страницы\nтекущего цикла · не менее" else
+            "Подтверждённые страницы\nтекущего цикла", style = JournalType.caption, color = colors.textSecondary)
+        quantity.explanation?.let {
+            Text(it, Modifier.fillMaxWidth(), style = JournalType.caption, color = colors.textSecondary)
         }
     }
 }
