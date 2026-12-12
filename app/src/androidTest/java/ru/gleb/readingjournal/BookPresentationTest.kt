@@ -9,8 +9,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import java.time.LocalDate
@@ -59,11 +61,12 @@ class BookPresentationTest {
         rule.onNodeWithContentDescription("Подтверждено 123 456 789 страниц").assertIsDisplayed()
     }
 
-    @Test fun confirmedTotalPreservesExactZeroUnknownAndMinimumInBothThemes() {
+    @Test fun confirmedTotalIsInlineOrWrapsAndPreservesAllValuesInBothThemes() {
         val theme = mutableStateOf(ThemeMode.LIGHT)
+        val scale = mutableFloatStateOf(1f)
         val quantity = mutableStateOf(QuantityUi(168))
         rule.setContent {
-            val density = Density(LocalDensity.current.density, 2f)
+            val density = Density(LocalDensity.current.density, scale.floatValue)
             CompositionLocalProvider(LocalDensity provides density) {
                 JournalTheme(theme.value) {
                     Column(Modifier.width(310.dp)) {
@@ -73,8 +76,22 @@ class BookPresentationTest {
             }
         }
         val label = "Подтверждённые страницы текущего цикла"
+        val caption = "Подтверждённые страницы"
         for (mode in listOf(ThemeMode.LIGHT, ThemeMode.DARK)) {
-            rule.runOnIdle { theme.value = mode }
+            rule.runOnIdle {
+                theme.value = mode
+                scale.floatValue = 1f
+                quantity.value = QuantityUi(168)
+            }
+            val ordinaryValue = rule.onNodeWithText("168", useUnmergedTree = true).assertIsDisplayed()
+            val ordinaryCaption = rule.onNodeWithText(caption, useUnmergedTree = true).assertIsDisplayed()
+            val valueBounds = ordinaryValue.fetchSemanticsNode().boundsInWindow
+            val captionBounds = ordinaryCaption.fetchSemanticsNode().boundsInWindow
+            assertTrue("Inline caption at ordinary size", captionBounds.left > valueBounds.right &&
+                captionBounds.top >= valueBounds.top && captionBounds.bottom <= valueBounds.bottom)
+            assertEquals(1, ordinaryCaption.textLayout().lineCount)
+
+            rule.runOnIdle { scale.floatValue = 2f }
             for ((input, expected) in listOf(
                 QuantityUi(168) to "168 страниц",
                 QuantityUi(1_234_567) to "1 234 567 страниц",
@@ -86,9 +103,26 @@ class BookPresentationTest {
                 rule.onNodeWithTag("confirmed-sample").assertIsDisplayed().assertHasNoClickAction()
                     .assertContentDescriptionEquals("$label, $expected")
                 val count = expected.substringBefore(" страниц").removePrefix("не менее ")
-                rule.onNodeWithText(if (input.value == null) "—" else count, useUnmergedTree = true)
+                val valueNode = rule.onNodeWithText(if (input.value == null) "—" else count, useUnmergedTree = true)
                     .assertIsDisplayed()
+                val captionNode = rule.onNodeWithText(
+                    if (input.value != null && input.explanation != null) "$caption · минимум" else caption,
+                    useUnmergedTree = true,
+                ).assertIsDisplayed()
+                assertFalse(valueNode.textLayout().hasVisualOverflow)
+                assertFalse(captionNode.textLayout().hasVisualOverflow)
+                if (input.value == 1_234_567) {
+                    assertTrue("Caption wraps below the wide count at large font scale",
+                        captionNode.fetchSemanticsNode().boundsInWindow.top >=
+                            valueNode.fetchSemanticsNode().boundsInWindow.bottom)
+                }
             }
         }
+    }
+
+    private fun SemanticsNodeInteraction.textLayout(): TextLayoutResult {
+        val layouts = mutableListOf<TextLayoutResult>()
+        performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        return layouts.single()
     }
 }

@@ -79,6 +79,48 @@ class OverviewTest {
         rule.onNodeWithTag("record-extra-12").assertIsDisplayed()
     }
 
+    @Test fun bookPinMenuTracksActualStateAndDismissesOnAndroidBack(): Unit = LibraryTestTrace("ui04-pin-menu").use { trace ->
+        demo(DemoScenario.MANY)
+        val pin = rule.onNodeWithText("Закрепить книгу")
+        val unpin = rule.onNodeWithText("Открепить книгу")
+        rule.onNodeWithText("Закрепить").assertDoesNotExist()
+        rule.onNodeWithText("Открепить").assertDoesNotExist()
+
+        val pinnedBookMenu = rule.onNodeWithTag("pin-menu-garden").assertIsDisplayed()
+            .assertContentDescriptionEquals("Действия книги «Сад между строк»")
+        val touchSize = pinnedBookMenu.fetchSemanticsNode().size
+        val minimum = 48f * rule.activity.resources.displayMetrics.density
+        assertTrue("Menu touch target must be at least 48 × 48 dp", touchSize.width >= minimum - 0.5f &&
+            touchSize.height >= minimum - 0.5f)
+        pinnedBookMenu.performTouchInput { click(center) }
+        unpin.assertIsDisplayed()
+        pin.assertDoesNotExist()
+        trace.shell("input keyevent KEYCODE_BACK")
+        unpin.assertDoesNotExist()
+        pinnedBookMenu.assertIsDisplayed()
+        assertEquals(listOf("garden", "atlas"), model().state.value.reading.pins.map { it.value })
+
+        val id = "extra-12"
+        val menu = rule.onNodeWithTag("pin-menu-$id")
+        menu.showBookPart("pin-menu-$id").assertIsDisplayed().performTouchInput { click(center) }
+        unpin.assertDoesNotExist()
+        pin.assertIsDisplayed().performTouchInput { click(center) }
+        pin.assertDoesNotExist()
+        val reading = model().state.value.reading
+        assertEquals(listOf("garden", "atlas", id), reading.pins.map { it.value })
+        assertEquals(reading.pins, reading.books.take(3).map { it.id })
+        rule.onNodeWithTag("pin-position-$id").showBookPart("pin-position-$id").assertTextEquals("Закреплена · 3")
+
+        menu.showBookPart("pin-menu-$id").assertIsDisplayed().performTouchInput { click(center) }
+        pin.assertDoesNotExist()
+        unpin.assertIsDisplayed().performTouchInput { click(center) }
+        unpin.assertDoesNotExist()
+        assertEquals(listOf("garden", "atlas"), model().state.value.reading.pins.map { it.value })
+        assertEquals(id, model().state.value.reading.books.last().id.value)
+        rule.onNodeWithTag("pin-up-$id").assertDoesNotExist()
+        rule.onNodeWithTag("pin-down-$id").assertDoesNotExist()
+    }
+
     @Test fun statisticsUsesOneCardSequentialPeriodsAndSeparateOutlets() {
         select("Статистика")
         rule.onNodeWithTag("overview-metrics").assertExists()

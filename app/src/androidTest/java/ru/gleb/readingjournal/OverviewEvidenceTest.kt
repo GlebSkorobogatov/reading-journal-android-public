@@ -37,6 +37,42 @@ class OverviewEvidenceTest {
     private val tab = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)
     private val metricKeys = listOf("pages", "cycles", "streak")
 
+    @Test fun currentBookActionsAndConfirmedPagesInBothThemesAndLargeSystemFont() {
+        val original = rule.activity.resources.configuration.fontScale
+        try {
+            for (scale in listOf(1f, 2f)) {
+                command("settings put system font_scale $scale")
+                rule.waitUntil(30_000) { abs(rule.activity.resources.configuration.fontScale - scale) < .01f }
+                for (mode in listOf(ThemeMode.LIGHT, ThemeMode.DARK)) {
+                    theme(mode)
+                    val prefix = "ui04-fixes-${mode.name.lowercase()}-font$scale"
+                    configureDemo(DemoScenario.MULTIPLE)
+                    val feed = rule.onNodeWithTag("reading-feed")
+                    feed.performScrollToIndex(0)
+                    rule.onNodeWithTag("confirmed-atlas").assertIsDisplayed()
+                        .assertContentDescriptionEquals("Подтверждённые страницы текущего цикла, 168 страниц")
+                    capture("$prefix-confirmed-pages", mode)
+
+                    configureDemo(DemoScenario.LONG_TEXT)
+                    feed.performScrollToNode(hasTestTag("pin-menu-atlas"))
+                    val button = rule.onNodeWithTag("pin-menu-atlas").assertIsDisplayed()
+                    val title = rule.onNodeWithText("Долгое путешествие исследователя", substring = true)
+                        .assertIsDisplayed()
+                    assertTrue("The long title and the menu button must occupy separate horizontal space",
+                        title.fetchSemanticsNode().boundsInWindow.right <= button.fetchSemanticsNode().boundsInWindow.left)
+                    button.performClick()
+                    rule.onNodeWithText("Открепить книгу").assertIsDisplayed()
+                    capture("$prefix-pin-menu", mode)
+                    command("input keyevent KEYCODE_BACK")
+                    rule.onNodeWithText("Открепить книгу").assertDoesNotExist()
+                }
+            }
+        } finally {
+            command("settings put system font_scale $original")
+            rule.waitUntil(30_000) { abs(rule.activity.resources.configuration.fontScale - original) < .01f }
+        }
+    }
+
     @Test fun bothScreensFitInActualAndroidConfigurationMatrix() {
         val original = rule.activity.resources.configuration.fontScale
         val animator = command("settings get global animator_duration_scale").trim()

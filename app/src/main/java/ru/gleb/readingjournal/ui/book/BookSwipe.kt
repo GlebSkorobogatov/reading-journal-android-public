@@ -78,7 +78,9 @@ internal fun Modifier.bookSwipe(page: BookPageScroll, vertical: BookScrollCoordi
                             page.beginDrag()
                             delta = Offset(excess, 0f)
                         } else {
-                            vertical?.arrive(page.keepPageForVerticalDrag(down.position))
+                            if (vertical != null) {
+                                vertical.beginDragOn(page.beginVerticalDrag(down.position))
+                            }
                             delta = Offset(0f, excess)
                         }
                     }
@@ -177,32 +179,31 @@ internal class BookPageScroll(
     private val flingSpeed: Float,
     private val scope: CoroutineScope,
 ) : NestedScrollConnection {
-    var active by mutableStateOf(false)
-        private set
+    val active: Boolean get() = pressed || releaseVelocity != null || animationTarget != null
     private var running: Job? = null
     private var generation = 0
-    private var pressed = false
+    private var pressed by mutableStateOf(false)
     private var dragging = false
     private var moved = false
     private var startPage = 0
+    private var releaseVelocity by mutableStateOf<Float?>(null)
+    private var animationTarget by mutableStateOf<Int?>(null)
     private var pausedPage: Int? = null
     var headerHeight = Int.MAX_VALUE
     val pointerHeld: Boolean get() = pressed
 
     fun press() {
         pressed = true
+        // Preserve the requested destination even before PagerState publishes targetPage.
+        pausedPage = releaseVelocity?.let(::releaseTarget) ?: animationTarget
+        cancelAnimation()
         dragging = false
-        active = true
-        if (running?.isActive == true) {
-            pausedPage = pager.targetPage
-            running?.cancel()
-        }
     }
 
     fun release() {
         pressed = false
         val resume = pausedPage
-        if (resume != null) select(resume) else active = false
+        if (resume != null) select(resume)
     }
 
     fun beginDrag() {
@@ -212,15 +213,18 @@ internal class BookPageScroll(
         startPage = pager.currentPage
     }
 
-    fun keepPageForVerticalDrag(down: Offset): Int {
+    fun beginVerticalDrag(down: Offset): Int {
         val layout = pager.layoutInfo
         val fromStart = if (direction < 0f) down.x else layout.viewportSize.width - down.x
         val underPointer = if (down.y >= headerHeight) layout.visiblePagesInfo.firstOrNull {
             fromStart >= it.offset && fromStart < it.offset + layout.pageSize
         }?.index else null
-        val page = underPointer ?: pager.currentPage
-        pausedPage = page.takeIf { page != pager.currentPage || pager.currentPageOffsetFraction != 0f }
-        return page
+        val tab = underPointer ?: pager.currentPage
+        // The pager was held at the second down. Align the page hit by that contact
+        // while its list and chrome start receiving vertical deltas independently.
+        pausedPage = null
+        if (tab != pager.currentPage || pager.currentPageOffsetFraction != 0f) animate(tab)
+        return tab
     }
 
     fun drag(delta: Float): Float {
@@ -231,31 +235,32 @@ internal class BookPageScroll(
 
     fun endDrag(velocity: Float) {
         pressed = false
-        // After Final, let the child's last nested delta reach the pager before choosing a
-        // target. The child's total touch distance is not the distance the pager received.
-        animate(start = CoroutineStart.DEFAULT) {
-            dragging = false
-            if (moved) {
-                val layoutVelocity = velocity * direction
-                val position = pager.currentPage + pager.currentPageOffsetFraction
-                val target = when {
-                    layoutVelocity >= flingSpeed -> ceil(position).toInt()
-                    layoutVelocity <= -flingSpeed -> floor(position).toInt()
-                    else -> pager.currentPage
-                }.coerceIn(startPage - 1, startPage + 1)
-                pager.animateScrollToPage(target.coerceIn(0, pager.pageCount - 1), animationSpec = selection)
-            }
-        }
+        // The child's scroll coroutine can deliver its last nested delta after Final.
+        // Defer reading the offset, but keep the release available to the next down.
+        animate(tab = null, velocity = velocity)
+    }
+
+    private fun releaseTarget(velocity: Float): Int? {
+        if (!moved) return null
+        val layoutVelocity = velocity * direction
+        val position = pager.currentPage + pager.currentPageOffsetFraction
+        val target = when {
+            layoutVelocity >= flingSpeed -> ceil(position).toInt()
+            layoutVelocity <= -flingSpeed -> floor(position).toInt()
+            else -> pager.currentPage
+        }.coerceIn(startPage - 1, startPage + 1)
+        return target.coerceIn(0, pager.pageCount - 1)
     }
 
     fun select(page: Int): Boolean {
         if (page !in 0 until pager.pageCount) return false
         pausedPage = null
-        animate { pager.animateScrollToPage(page, animationSpec = selection) }
+        dragging = false
+        animate(page)
         return true
     }
 
-    fun pageBy(delta: Int): Boolean = select(pager.targetPage + delta)
+    fun pageBy(delta: Int): Boolean = select((animationTarget ?: pausedPage ?: pager.targetPage) + delta)
 
     fun pageFromPhysicalDelta(delta: Float): Boolean = pageBy((delta * direction).sign.toInt())
 
@@ -271,15 +276,32 @@ internal class BookPageScroll(
         return Offset(drag(available.x), 0f)
     }
 
-    private fun animate(start: CoroutineStart = CoroutineStart.UNDISPATCHED, block: suspend () -> Unit) {
-        val ticket = ++generation
+    private fun cancelAnimation() {
+        generation++
         running?.cancel()
-        active = true
+        running = null
+        releaseVelocity = null
+        animationTarget = null
+    }
+
+    private fun animate(tab: Int?, velocity: Float? = null) {
+        cancelAnimation()
+        val ticket = generation
+        animationTarget = tab
+        releaseVelocity = velocity
+        val start = if (velocity == null) CoroutineStart.UNDISPATCHED else CoroutineStart.DEFAULT
         running = scope.launch(start = start) {
             try {
-                block()
+                val destination = if (velocity != null) {
+                    val target = releaseTarget(velocity)
+                    dragging = false
+                    animationTarget = target
+                    releaseVelocity = null
+                    target
+                } else tab
+                if (destination != null) pager.animateScrollToPage(destination, animationSpec = selection)
             } finally {
-                if (ticket == generation) active = pressed
+                if (ticket == generation) animationTarget = null
             }
         }
     }

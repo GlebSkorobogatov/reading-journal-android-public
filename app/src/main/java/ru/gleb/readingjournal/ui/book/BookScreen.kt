@@ -236,7 +236,7 @@ private fun BookSample(title: String, description: String, modifier: Modifier = 
     }
 }
 
-/** Vertical deltas are coordinated with the settled page, including motions from an empty list. */
+/** Vertical deltas belong to the page selected for the contact, including from an empty list. */
 internal class BookScrollCoordinator(
     private val visit: MutableState<BookVisit>,
     private val lists: List<LazyListState>,
@@ -252,6 +252,7 @@ internal class BookScrollCoordinator(
     private var animation: Job? = null
     private var animated by mutableStateOf<BookChrome?>(null)
     private var pausedTarget: BookChrome? = null
+    private var restoringTabChrome = false
     private val atStart: Boolean get() = !lists[visit.value.tab].canScrollBackward
     val visible: BookChrome get() = accessible(animated ?: visit.value.chrome)
 
@@ -281,7 +282,16 @@ internal class BookScrollCoordinator(
         visit.value = next
         inertia?.cancel()
         semanticMotion?.cancel()
+        restoringTabChrome = true
         animate(previous, accessible(next.chrome))
+    }
+
+    fun beginDragOn(tab: Int) {
+        if (visit.value.tab == tab && !restoringTabChrome) return
+        // A tab's saved chrome is the starting position for a drag on that tab.
+        // A paused interpolation can still be displaying the outgoing tab's chrome.
+        visit.value = visit.value.goTo(tab)
+        stopChromeAnimation()
     }
 
     fun semanticScroll(action: suspend () -> Unit): Boolean = launchSemanticScroll(action) != null
@@ -345,11 +355,16 @@ internal class BookScrollCoordinator(
 
     private fun moveChrome(delta: Float): Float {
         val result = bookPreScroll(visible, delta, collapsePx, islandPx, atStart, allowHide)
+        stopChromeAnimation()
+        visit.value = visit.value.withChrome(result.chrome)
+        return result.consumed
+    }
+
+    private fun stopChromeAnimation() {
         animation?.cancel()
         animated = null
         pausedTarget = null
-        visit.value = visit.value.withChrome(result.chrome)
-        return result.consumed
+        restoringTabChrome = false
     }
 
     private fun accessible(chrome: BookChrome) = if (allowHide) chrome else chrome.copy(islands = 0f)
@@ -359,6 +374,7 @@ internal class BookScrollCoordinator(
         pausedTarget = null
         if (from == to) {
             animated = null
+            restoringTabChrome = false
             return
         }
         animated = from
@@ -372,6 +388,7 @@ internal class BookScrollCoordinator(
                 animated = BookChrome(lerp(from.header, to.header, frame), lerp(from.islands, to.islands, frame))
             }
             animated = null
+            restoringTabChrome = false
         }
     }
 }

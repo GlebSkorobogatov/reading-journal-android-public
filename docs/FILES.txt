@@ -25,6 +25,7 @@ app/src/androidTest/java/ru/gleb/readingjournal/BookInteractionTest.kt
 app/src/androidTest/java/ru/gleb/readingjournal/BookPresentationTest.kt
 app/src/androidTest/java/ru/gleb/readingjournal/BookRouteTest.kt
 app/src/androidTest/java/ru/gleb/readingjournal/BookScreenTest.kt
+app/src/androidTest/java/ru/gleb/readingjournal/BookTouchHandoffTest.kt
 app/src/androidTest/java/ru/gleb/readingjournal/FloatingChromeScaleTest.kt
 app/src/androidTest/java/ru/gleb/readingjournal/FloatingChromeShellTest.kt
 app/src/androidTest/java/ru/gleb/readingjournal/FloatingChromeTest.kt

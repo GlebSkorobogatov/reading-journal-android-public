@@ -4,6 +4,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -79,16 +81,22 @@ private fun ReadingCard(
     val id = book.id.value
     val pinned = pinIndex >= 0
     JournalCard(Modifier.fillMaxWidth().testTag("book-$id")) {
-        if (pinned) Text("Закреплена · ${pinIndex + 1}", Modifier.testTag("pin-position-$id"),
-            style = JournalType.caption, color = colors.accent)
-        Row(horizontalArrangement = Arrangement.spacedBy(Space.md)) {
-            JournalCover(book.title, book.author, id, Modifier.width(72.dp).testTag("cover-$id"),
-                painter = book.cover?.let { painterResource(it) })
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
-                Text(book.title, Modifier.semantics { heading() }, style = JournalType.card)
-                Text(book.author, style = JournalType.secondary, color = colors.textSecondary)
-                JournalStatus(book.status)
+        Box {
+            Column(Modifier.fillMaxWidth().padding(end = Metric.touch),
+                verticalArrangement = Arrangement.spacedBy(Space.md)) {
+                if (pinned) Text("Закреплена · ${pinIndex + 1}", Modifier.testTag("pin-position-$id"),
+                    style = JournalType.caption, color = colors.accent)
+                Row(horizontalArrangement = Arrangement.spacedBy(Space.md)) {
+                    JournalCover(book.title, book.author, id, Modifier.width(72.dp).testTag("cover-$id"),
+                        painter = book.cover?.let { painterResource(it) })
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+                        Text(book.title, Modifier.semantics { heading() }, style = JournalType.card)
+                        Text(book.author, style = JournalType.secondary, color = colors.textSecondary)
+                        JournalStatus(book.status)
+                    }
+                }
             }
+            ReadingPinMenu(book, pinned, onTogglePin, Modifier.matchParentSize())
         }
         val progress = ReachedProgress(book.reachedPage, book.totalPages)
         JournalProgress(
@@ -101,13 +109,34 @@ private fun ReadingCard(
         JournalButton("Записать чтение", onRecord, Modifier.fillMaxWidth().testTag("record-$id"))
         FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
             JournalButton("Открыть книгу", onOpenBook, Modifier.testTag("open-$id"), kind = ButtonKind.TEXT)
-            JournalButton(if (pinned) "Открепить" else "Закрепить", onTogglePin,
-                Modifier.testTag("pin-$id"), kind = ButtonKind.TEXT)
             if (pinned && editingOrder) {
                 JournalButton("Выше", { onMovePin(Direction.PREVIOUS) }, Modifier.testTag("pin-up-$id"),
                     enabled = pinIndex > 0, kind = ButtonKind.TEXT)
                 JournalButton("Ниже", { onMovePin(Direction.NEXT) }, Modifier.testTag("pin-down-$id"),
                     enabled = pinIndex < lastPin, kind = ButtonKind.TEXT)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReadingPinMenu(book: ReadingBook, pinned: Boolean, onTogglePin: () -> Unit, modifier: Modifier) {
+    var expanded by remember { mutableStateOf(false) }
+    Box(modifier, contentAlignment = Alignment.TopEnd) {
+        // Use the full header height as the menu anchor so a wrapped title stays clear.
+        Box(Modifier.width(Metric.touch).fillMaxHeight()) {
+            JournalIconButton("Действия книги «${book.title}»", { expanded = true },
+                Modifier.testTag("pin-menu-${book.id.value}")) {
+                LineIcon("Действия книги")
+            }
+            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                DropdownMenuItem(
+                    text = { Text(if (pinned) "Открепить книгу" else "Закрепить книгу") },
+                    onClick = {
+                        expanded = false
+                        onTogglePin()
+                    },
+                )
             }
         }
     }
@@ -124,20 +153,22 @@ internal fun ConfirmedPagesIndicator(quantity: QuantityUi, modifier: Modifier = 
         val unit = plural(count, "страница", "страницы", "страниц")
         (if (minimum) "не менее " else "") + "$value $unit"
     }
-    FlowRow(modifier.fillMaxWidth().clearAndSetSemantics {
+    Column(modifier.fillMaxWidth().clearAndSetSemantics {
         contentDescription = listOfNotNull("Подтверждённые страницы текущего цикла, $spoken",
             quantity.explanation).joinToString(". ")
-    }, horizontalArrangement = Arrangement.spacedBy(Space.md),
-        verticalArrangement = Arrangement.spacedBy(Space.xs), itemVerticalAlignment = Alignment.CenterVertically) {
-        Row(horizontalArrangement = Arrangement.spacedBy(Space.xs), verticalAlignment = Alignment.CenterVertically) {
-            Icon(painterResource(R.drawable.ic_closed_book), contentDescription = null,
-                modifier = Modifier.size(Metric.compactIcon), tint = colors.accent)
-            Text(value, style = JournalType.number, color = colors.accent)
+    }, verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.sm),
+            verticalArrangement = Arrangement.spacedBy(Space.xs), itemVerticalAlignment = Alignment.CenterVertically) {
+            Row(horizontalArrangement = Arrangement.spacedBy(Space.xs), verticalAlignment = Alignment.CenterVertically) {
+                Icon(painterResource(R.drawable.ic_closed_book), contentDescription = null,
+                    modifier = Modifier.size(Metric.compactIcon), tint = colors.accent)
+                Text(value, style = JournalType.number, color = colors.accent)
+            }
+            Text(if (minimum) "Подтверждённые страницы · минимум" else "Подтверждённые страницы",
+                style = JournalType.caption, color = colors.textSecondary)
         }
-        Text(if (minimum) "Подтверждённые страницы\nтекущего цикла · не менее" else
-            "Подтверждённые страницы\nтекущего цикла", style = JournalType.caption, color = colors.textSecondary)
         quantity.explanation?.let {
-            Text(it, Modifier.fillMaxWidth(), style = JournalType.caption, color = colors.textSecondary)
+            Text(it, style = JournalType.caption, color = colors.textSecondary)
         }
     }
 }
