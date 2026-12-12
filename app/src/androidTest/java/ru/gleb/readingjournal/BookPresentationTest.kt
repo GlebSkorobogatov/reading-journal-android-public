@@ -89,6 +89,8 @@ class BookPresentationTest {
             val captionBounds = ordinaryCaption.fetchSemanticsNode().boundsInWindow
             assertTrue("Inline caption at ordinary size", captionBounds.left > valueBounds.right &&
                 captionBounds.top >= valueBounds.top && captionBounds.bottom <= valueBounds.bottom)
+            ordinaryValue.assertAllTextFits("Ordinary value, theme=$mode")
+            ordinaryCaption.assertAllTextFits("Ordinary caption, theme=$mode")
             assertEquals(1, ordinaryCaption.textLayout().lineCount)
 
             rule.runOnIdle { scale.floatValue = 2f }
@@ -109,15 +111,25 @@ class BookPresentationTest {
                     if (input.value != null && input.explanation != null) "$caption · минимум" else caption,
                     useUnmergedTree = true,
                 ).assertIsDisplayed()
-                assertFalse(valueNode.textLayout().hasVisualOverflow)
-                assertFalse(captionNode.textLayout().hasVisualOverflow)
+                val context = "theme=$mode scale=${scale.floatValue} quantity=$input"
+                valueNode.assertAllTextFits("Value $context")
+                captionNode.assertAllTextFits("Caption $context")
                 if (input.value == 1_234_567) {
-                    assertTrue("Caption wraps below the wide count at large font scale",
+                    assertTrue("Caption wraps below the wide count ($context)",
                         captionNode.fetchSemanticsNode().boundsInWindow.top >=
                             valueNode.fetchSemanticsNode().boundsInWindow.bottom)
                 }
             }
         }
+    }
+
+    private fun SemanticsNodeInteraction.assertAllTextFits(context: String) {
+        val layout = textLayout()
+        val text = layout.layoutInput.text.text
+        val diagnostic = "$context, text=«$text», size=${layout.size}, " +
+            "paragraph=${layout.multiParagraph.width}×${layout.multiParagraph.height}, lines=${layout.lineCount}"
+        assertFalse(diagnostic, layout.hasVisualOverflow)
+        assertEquals(diagnostic, text.length, layout.getLineEnd(layout.lineCount - 1))
     }
 
     private fun SemanticsNodeInteraction.textLayout(): TextLayoutResult {

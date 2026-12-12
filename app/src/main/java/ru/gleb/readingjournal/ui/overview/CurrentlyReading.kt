@@ -12,12 +12,14 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import ru.gleb.readingjournal.R
 import ru.gleb.readingjournal.ui.designsystem.*
@@ -142,7 +144,6 @@ private fun ReadingPinMenu(book: ReadingBook, pinned: Boolean, onTogglePin: () -
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun ConfirmedPagesIndicator(quantity: QuantityUi, modifier: Modifier = Modifier) {
     val colors = LocalJournalColors.current
@@ -153,22 +154,39 @@ internal fun ConfirmedPagesIndicator(quantity: QuantityUi, modifier: Modifier = 
         val unit = plural(count, "страница", "страницы", "страниц")
         (if (minimum) "не менее " else "") + "$value $unit"
     }
-    Column(modifier.fillMaxWidth().clearAndSetSemantics {
+    val caption = if (minimum) "Подтверждённые страницы · минимум" else "Подтверждённые страницы"
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val valueWidth = measurer.measure(value, style = JournalType.number).size.width
+    val captionWidth = measurer.measure(caption, style = JournalType.caption).size.width
+    BoxWithConstraints(modifier.fillMaxWidth().clearAndSetSemantics {
         contentDescription = listOfNotNull("Подтверждённые страницы текущего цикла, $spoken",
             quantity.explanation).joinToString(". ")
-    }, verticalArrangement = Arrangement.spacedBy(Space.xs)) {
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.sm),
-            verticalArrangement = Arrangement.spacedBy(Space.xs), itemVerticalAlignment = Alignment.CenterVertically) {
-            Row(horizontalArrangement = Arrangement.spacedBy(Space.xs), verticalAlignment = Alignment.CenterVertically) {
+    }) {
+        val inline = with(density) {
+            Metric.compactIcon.roundToPx() + Space.xs.roundToPx() + valueWidth + Space.sm.roundToPx() +
+                captionWidth <= constraints.maxWidth
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+            val captionText: @Composable (Modifier) -> Unit = {
+                Text(caption, it, style = JournalType.caption, color = colors.textSecondary)
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(painterResource(R.drawable.ic_closed_book), contentDescription = null,
                     modifier = Modifier.size(Metric.compactIcon), tint = colors.accent)
-                Text(value, style = JournalType.number, color = colors.accent)
+                Spacer(Modifier.width(Space.xs))
+                // Use the same width for drawing and Compose's semantic text remeasurement.
+                val valueSize = if (inline) Modifier.width(with(density) { valueWidth.toDp() }) else Modifier.weight(1f)
+                Text(value, valueSize, style = JournalType.number, color = colors.accent)
+                if (inline) {
+                    Spacer(Modifier.width(Space.sm))
+                    captionText(Modifier.weight(1f))
+                }
             }
-            Text(if (minimum) "Подтверждённые страницы · минимум" else "Подтверждённые страницы",
-                style = JournalType.caption, color = colors.textSecondary)
-        }
-        quantity.explanation?.let {
-            Text(it, style = JournalType.caption, color = colors.textSecondary)
+            if (!inline) captionText(Modifier.fillMaxWidth())
+            quantity.explanation?.let {
+                Text(it, style = JournalType.caption, color = colors.textSecondary)
+            }
         }
     }
 }
