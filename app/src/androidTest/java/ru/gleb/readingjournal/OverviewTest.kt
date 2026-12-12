@@ -81,8 +81,11 @@ class OverviewTest {
 
     @Test fun bookPinMenuTracksActualStateAndDismissesOnAndroidBack(): Unit = LibraryTestTrace("ui04-pin-menu").use { trace ->
         demo(DemoScenario.MANY)
-        val pin = rule.onNodeWithText("Закрепить книгу")
-        val unpin = rule.onNodeWithText("Открепить книгу")
+        val pinAction = hasText("Закрепить книгу")
+        val unpinAction = hasText("Открепить книгу")
+        val menuAction = pinAction or unpinAction
+        val pin = rule.onNode(pinAction)
+        val unpin = rule.onNode(unpinAction)
         rule.onNodeWithText("Закрепить").assertDoesNotExist()
         rule.onNodeWithText("Открепить").assertDoesNotExist()
 
@@ -96,7 +99,8 @@ class OverviewTest {
         unpin.assertIsDisplayed()
         pin.assertDoesNotExist()
         trace.shell("input keyevent KEYCODE_BACK")
-        unpin.assertDoesNotExist()
+        // Android key delivery and native popup window updates run outside the Compose test clock.
+        rule.waitUntilDoesNotExist(menuAction, timeoutMillis = 5_000)
         pinnedBookMenu.assertIsDisplayed()
         assertEquals(listOf("garden", "atlas"), model().state.value.reading.pins.map { it.value })
 
@@ -105,7 +109,7 @@ class OverviewTest {
         menu.showBookPart("pin-menu-$id").assertIsDisplayed().performTouchInput { click(center) }
         unpin.assertDoesNotExist()
         pin.assertIsDisplayed().performTouchInput { click(center) }
-        pin.assertDoesNotExist()
+        rule.waitUntilDoesNotExist(menuAction, timeoutMillis = 5_000)
         val reading = model().state.value.reading
         assertEquals(listOf("garden", "atlas", id), reading.pins.map { it.value })
         assertEquals(reading.pins, reading.books.take(3).map { it.id })
@@ -114,7 +118,7 @@ class OverviewTest {
         menu.showBookPart("pin-menu-$id").assertIsDisplayed().performTouchInput { click(center) }
         pin.assertDoesNotExist()
         unpin.assertIsDisplayed().performTouchInput { click(center) }
-        unpin.assertDoesNotExist()
+        rule.waitUntilDoesNotExist(menuAction, timeoutMillis = 5_000)
         assertEquals(listOf("garden", "atlas"), model().state.value.reading.pins.map { it.value })
         assertEquals(id, model().state.value.reading.books.last().id.value)
         rule.onNodeWithTag("pin-up-$id").assertDoesNotExist()

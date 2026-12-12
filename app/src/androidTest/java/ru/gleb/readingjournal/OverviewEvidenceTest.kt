@@ -64,7 +64,8 @@ class OverviewEvidenceTest {
                     rule.onNodeWithText("Открепить книгу").assertIsDisplayed()
                     capture("$prefix-pin-menu", mode)
                     command("input keyevent KEYCODE_BACK")
-                    rule.onNodeWithText("Открепить книгу").assertDoesNotExist()
+                    rule.waitUntilDoesNotExist(hasText("Открепить книгу"), timeoutMillis = 5_000)
+                    button.assertIsDisplayed()
                 }
             }
         } finally {
