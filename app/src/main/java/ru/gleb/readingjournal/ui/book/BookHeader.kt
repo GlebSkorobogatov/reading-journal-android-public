@@ -1,9 +1,11 @@
 package ru.gleb.readingjournal.ui.book
 
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -65,6 +67,7 @@ internal fun BookHeader(
     wideAndShort: Boolean,
     stackCompactProgress: Boolean,
     modifier: Modifier = Modifier,
+    overflow: ScrollState? = null,
 ) {
     val fontScale = LocalDensity.current.fontScale
     val cover = book.cover?.let { painterResource(it) }
@@ -75,8 +78,11 @@ internal fun BookHeader(
     val compactTitle = JournalType.book.copy(fontSize = JournalType.card.fontSize, lineHeight = JournalType.card.lineHeight)
     val titleStyle = lerp(JournalType.book, compactTitle, fraction)
     val titleMeasurer = rememberTextMeasurer()
+    // The parent coordinates drags and flings with collapse and the current tab.
+    val overflowViewport = if (overflow == null) Modifier else Modifier.verticalScroll(overflow, enabled = false)
     Layout(
         modifier = modifier.fillMaxWidth().heightIn(max = maximumHeight).clipToBounds()
+            .then(overflowViewport)
             .padding(horizontal = Space.lg).testTag("book-header"),
         content = {
             JournalCover(book.title, book.author, book.id.value, Modifier.testTag("book-cover"), cover,
@@ -110,7 +116,7 @@ internal fun BookHeader(
     ) { slots, constraints ->
         val (coverSlot, titleSlot, metaSlot, progressSlot) = slots
         val width = constraints.maxWidth
-        val height = constraints.maxHeight
+        val height = minOf(constraints.maxHeight, maximumHeight.roundToPx())
         if (width <= 1 || height == 0) return@Layout layout(width, height) {}
         val gap = Space.md.roundToPx()
         val smallGap = Space.xs.roundToPx()
@@ -159,11 +165,14 @@ internal fun BookHeader(
         val compactTitleHeight = titleMeasurer.measure(book.title, style = compactTitle, maxLines = 2,
             constraints = Constraints(maxWidth = compactTitleWidth.coerceAtLeast(1))).size.height
         // Only the glyphs reflow. The band used to place the following content stays continuous.
-        val titleHeight = minOf(lerp(expandedTitleHeight, compactTitleHeight, fraction),
-            (height - detailsTop - progress.height - gap).coerceAtLeast(0))
+        val titleBand = lerp(expandedTitleHeight, compactTitleHeight, fraction)
+        val canOverflow = overflow != null && fraction < 1f
+        val titleHeight = if (canOverflow) titleBand else
+            minOf(titleBand, (height - detailsTop - progress.height - gap).coerceAtLeast(0))
         val title = titleSlot.measure(Constraints(maxWidth = detailsWidth, maxHeight = titleHeight))
         val authorTop = detailsTop + titleHeight + smallGap
-        val metaLimit = (height - authorTop - progress.height - gap).coerceAtLeast(0)
+        val metaLimit = if (canOverflow) Constraints.Infinity
+            else (height - authorTop - progress.height - gap).coerceAtLeast(0)
         val meta = metaSlot.measure(Constraints(maxWidth = detailsWidth, maxHeight = metaLimit))
         val metaBottom = detailsTop + titleHeight + ((meta.height + smallGap) * metaVisibility).roundToInt()
         val preferredProgressTop = metaBottom + lerp(gap, smallGap, fraction)

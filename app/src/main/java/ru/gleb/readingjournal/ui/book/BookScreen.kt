@@ -4,11 +4,13 @@ import android.view.ViewConfiguration
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.gestures.FlingBehavior
 import androidx.compose.foundation.gestures.ScrollScope
 import androidx.compose.foundation.gestures.ScrollableDefaults
+import androidx.compose.foundation.gestures.ScrollableState
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -17,6 +19,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -67,9 +70,15 @@ internal fun BookScreen(book: BookDetails, start: BookTab, onBack: () -> Unit, o
     val statistics = rememberLazyListState()
     val notes = rememberLazyListState()
     val lists = remember { listOf(reading, statistics, notes) }
+    val readingHeader = rememberScrollState()
+    val statisticsHeader = rememberScrollState()
+    val notesHeader = rememberScrollState()
+    val headers = remember { listOf(readingHeader, statisticsHeader, notesHeader) }
     val scope = rememberCoroutineScope()
     val verticalFling = ScrollableDefaults.flingBehavior()
-    val motion = remember(visit, lists, scope, verticalFling) { BookScrollCoordinator(visit, lists, scope, verticalFling) }
+    val motion = remember(visit, lists, headers, scope, verticalFling) {
+        BookScrollCoordinator(visit, lists, headers, scope, verticalFling)
+    }
     val allowHide = !systemTouchExplorationEnabled()
     SideEffect { motion.allowHide = allowHide }
     val pageSpring = remember {
@@ -97,7 +106,15 @@ internal fun BookScreen(book: BookDetails, start: BookTab, onBack: () -> Unit, o
         SideEffect {
             motion.collapsePx = with(density) { (budget * .48f).coerceIn(96.dp, 240.dp).toPx() }
             motion.islandPx = with(density) { Metric.islandHideDistance.toPx() }
+            motion.shortWideHeader = wideAndShort
         }
+        val overflow = motion.headerScroll.takeIf { wideAndShort }
+        val overflowActions = if (overflow != null && overflow.maxValue in 1 until Int.MAX_VALUE) {
+            Modifier.semantics {
+                scrollBy { _, y -> motion.semanticScroll { overflow.animateScrollBy(y) } }
+                scrollByOffset { delta -> Offset(0f, motion.semanticScrollBy(overflow, delta.y)) }
+            }
+        } else Modifier
         Column(Modifier.fillMaxSize().bookSwipe(pageScroll, motion).bookScrollDevices(pageScroll, motion, wheel)) {
             Column(Modifier.fillMaxWidth().background(colors.background)
                 .onSizeChanged { pageScroll.headerHeight = it.height }
@@ -110,7 +127,8 @@ internal fun BookScreen(book: BookDetails, start: BookTab, onBack: () -> Unit, o
                     drawContent()
                 }) {
                 BookIslands(chrome.islands, onBack, onInformation)
-                BookHeader(book, chrome.header, budget, wideAndShort, stackProgress)
+                BookHeader(book, chrome.header, budget, wideAndShort, stackProgress,
+                    modifier = overflowActions, overflow = overflow)
                 BookTabs(position = { pager.currentPage + pager.currentPageOffsetFraction },
                     selected = pager.currentPage, onSelect = { pageScroll.select(it) })
             }
@@ -240,11 +258,13 @@ private fun BookSample(title: String, description: String, modifier: Modifier = 
 internal class BookScrollCoordinator(
     private val visit: MutableState<BookVisit>,
     private val lists: List<LazyListState>,
+    private val headers: List<ScrollState>,
     private val scope: CoroutineScope,
     private val flingBehavior: FlingBehavior,
 ) {
     var collapsePx = 1f
     var islandPx = 1f
+    var shortWideHeader = false
     var allowHide by mutableStateOf(true)
     private var inertia: Job? = null
     private var semanticMotion: Job? = null
@@ -255,6 +275,7 @@ internal class BookScrollCoordinator(
     private var restoringTabChrome = false
     private val atStart: Boolean get() = !lists[visit.value.tab].canScrollBackward
     val visible: BookChrome get() = accessible(animated ?: visit.value.chrome)
+    val headerScroll: ScrollState get() = headers[visit.value.tab]
 
     fun pointerChanged(pressed: Boolean) {
         if (pointerDown == pressed) return
@@ -296,8 +317,8 @@ internal class BookScrollCoordinator(
 
     fun semanticScroll(action: suspend () -> Unit): Boolean = launchSemanticScroll(action) != null
 
-    suspend fun semanticScrollBy(list: LazyListState, delta: Float): Float {
-        val scroll = launchSemanticScroll { list.animateScrollBy(delta) } ?: return 0f
+    suspend fun semanticScrollBy(state: ScrollableState, delta: Float): Float {
+        val scroll = launchSemanticScroll { state.animateScrollBy(delta) } ?: return 0f
         return try {
             scroll.await()
         } catch (cancelled: CancellationException) {
@@ -320,12 +341,23 @@ internal class BookScrollCoordinator(
 
     fun drag(delta: Float): Float {
         if (delta == 0f) return 0f
-        val beforeList = moveChrome(delta)
-        val listDelta = delta - beforeList
+        val beforeChrome = if (delta < 0f) scrollExpandedHeader(delta) else 0f
+        val chromeDelta = delta - beforeChrome
+        if (chromeDelta == 0f) return beforeChrome
+        val beforeList = moveChrome(chromeDelta)
+        val listDelta = chromeDelta - beforeList
         val byList = -lists[visit.value.tab].dispatchRawDelta(-listDelta)
         val remaining = listDelta - byList
         val afterList = if (remaining > 0f && atStart) moveChrome(remaining) else 0f
-        return beforeList + byList + afterList
+        val afterChrome = if (remaining > afterList && atStart) scrollExpandedHeader(remaining - afterList) else 0f
+        return beforeChrome + beforeList + byList + afterList + afterChrome
+    }
+
+    private fun scrollExpandedHeader(delta: Float): Float {
+        if (!shortWideHeader || visible.header != 0f) return 0f
+        val scroll = headerScroll
+        if (scroll.maxValue !in 1 until Int.MAX_VALUE) return 0f
+        return -scroll.dispatchRawDelta(-delta)
     }
 
     fun scrollFromDevice(delta: Float): Boolean {

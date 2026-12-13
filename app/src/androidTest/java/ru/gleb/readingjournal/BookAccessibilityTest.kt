@@ -27,6 +27,7 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
 import kotlinx.coroutines.launch
@@ -87,6 +88,75 @@ class BookAccessibilityTest {
         rule.onNodeWithTag("book-title").assertTextEquals(book.title)
         rule.onNodeWithTag("book-information").assertHasClickAction()
         rule.onNodeWithTag("book-tab-statistics").assertTextEquals("Статистика").performClick().assertIsSelected()
+    }
+
+    @Test fun shortWideHeaderScrollsToBookDetailsWithLargeTextAndFixedTabs() {
+        rule.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(1f, 2f)) {
+                JournalTheme(ThemeMode.LIGHT) {
+                    Box(Modifier.size(500.dp, 320.dp).testTag("short-wide-book-viewport")) {
+                        BookScreen(book, BookTab.READING, onBack = {}, onInformation = {})
+                    }
+                }
+            }
+        }
+        assertEquals(IntSize(500, 320), rule.onNodeWithTag("short-wide-book-viewport")
+            .fetchSemanticsNode().layoutInfo.coordinates.size)
+        val header = rule.onNodeWithTag("book-header")
+        val tabs = rule.onNodeWithTag("book-tabs")
+        val title = rule.onNodeWithTag("book-title").assertTextEquals(book.title)
+        val cover = rule.onNodeWithTag("book-cover")
+        val titleLayout = mutableListOf<TextLayoutResult>()
+        title.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(titleLayout) }
+        assertFalse("The expanded title must keep every line", titleLayout.single().hasVisualOverflow)
+
+        val initialTabs = tabs.fetchSemanticsNode().boundsInWindow
+        val initialCoverWidth = cover.fetchSemanticsNode().layoutInfo.coordinates.size.width
+        val initialTitleY = title.fetchSemanticsNode().layoutInfo.coordinates.localToWindow(Offset.Zero).y
+        header.performTouchInput {
+            down(Offset(width * .7f, 60f))
+            moveBy(Offset(0f, -48f), delayMillis = 200)
+        }
+        try {
+            val titleY = title.fetchSemanticsNode().layoutInfo.coordinates.localToWindow(Offset.Zero).y
+            assertTrue("Header text must move while the finger is still down", titleY < initialTitleY - 1f)
+            assertEquals(initialTabs, tabs.fetchSemanticsNode().boundsInWindow)
+            assertEquals(initialCoverWidth, cover.fetchSemanticsNode().layoutInfo.coordinates.size.width)
+        } finally {
+            header.performTouchInput {
+                moveBy(Offset(0f, -1f), delayMillis = 300)
+                up()
+            }
+        }
+
+        val remaining = linkedMapOf(
+            "author" to rule.onNodeWithText(book.author),
+            "status" to rule.onNodeWithText(book.status.label),
+            "progress label" to rule.onNode(hasTestTag("book-progress-label") and hasText(book.progress.label)),
+            "progress track" to rule.onNodeWithTag("book-progress-track"),
+        )
+        val lastLine = titleLayout.single().let { it.lineCount - 1 }
+        var titleEndVisible = false
+        for (step in 0..32) {
+            val viewport = header.fetchSemanticsNode().boundsInWindow
+            val titleY = title.fetchSemanticsNode().layoutInfo.coordinates.localToWindow(Offset.Zero).y
+            val lastLineTop = titleY + titleLayout.single().getLineTop(lastLine)
+            val lastLineBottom = titleY + titleLayout.single().getLineBottom(lastLine)
+            titleEndVisible = titleEndVisible || (lastLineTop >= viewport.top && lastLineBottom <= viewport.bottom)
+            remaining.entries.removeAll { (_, node) ->
+                if (!node.isDisplayed()) return@removeAll false
+                val visible = node.fetchSemanticsNode()
+                visible.boundsInWindow.height >= visible.layoutInfo.coordinates.size.height - 1f
+            }
+            if (remaining.isEmpty() && titleEndVisible) break
+            header.performSemanticsAction(SemanticsActions.ScrollBy) { scroll -> scroll(0f, 20f) }
+        }
+        assertTrue("The last title line must scroll fully into view", titleEndVisible)
+        assertTrue("Details must become visible in the expanded header: ${remaining.keys}", remaining.isEmpty())
+        assertEquals(initialTabs, tabs.fetchSemanticsNode().boundsInWindow)
+        rule.onNodeWithTag("book-tab-reading").assertIsSelected()
+        header.performTouchInput { swipeLeft() }
+        rule.onNodeWithTag("book-tab-statistics").assertIsSelected()
     }
 
     @Test fun zeroMotionFinishesTheHeaderAndTabWithoutAnIntermediateRestState() {
