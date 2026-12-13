@@ -45,16 +45,84 @@ class OverviewTest {
             SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Заглушка обложки: Б"))
     }
 
-    @Test fun pinControlsReorderAndLastBookRemainsReachable() {
+    @Test fun pinControlsReorderAndLastBookRemainsReachable(): Unit = LibraryTestTrace("ui04-pins").use { trace ->
         demo(DemoScenario.MANY)
+        rule.onNodeWithTag("pin-up-garden").assertDoesNotExist()
+        rule.onNodeWithTag("pin-down-garden").assertDoesNotExist()
+        val toggle = rule.onNodeWithTag("pin-order-toggle")
+        toggle.assertTextEquals("Изменить порядок")
+        trace.capture("ui04-pins-normal")
+        toggle.assertTextEquals("Изменить порядок").assertHasClickAction().performClick()
+        toggle.assertTextEquals("Готово")
+        rule.onNodeWithTag("pin-up-garden").showBookPart("pin-up-garden").assertIsNotEnabled()
+        trace.capture("ui04-pins-reordering")
         rule.onNodeWithTag("pin-down-garden").showBookPart("pin-down-garden").assertIsEnabled().performClick()
         assertEquals(listOf("atlas", "garden"),
             model().state.value.reading.pins.map { it.value })
         rule.onNodeWithTag("pin-up-atlas").showBookPart("pin-up-atlas").assertIsNotEnabled()
-        rule.onNodeWithTag("record-extra-12").showBookPart("record-extra-12").performClick()
+        rule.onNodeWithTag("pin-order-toggle").showBookPart("pin-order-toggle").performClick()
+        toggle.assertTextEquals("Изменить порядок")
+        rule.onNodeWithTag("pin-up-atlas").assertDoesNotExist()
+        assertEquals(listOf("atlas", "garden"), model().state.value.reading.pins.map { it.value })
+        val last = model().state.value.reading.books.size
+        rule.onNodeWithTag("reading-feed").performScrollToIndex(last)
+        val record = rule.onNodeWithTag("record-extra-12").assertIsDisplayed()
+        record.performTouchInput { click(center) }
+        try {
+            rule.onNodeWithTag("record-destination-extra-12-extra-cycle-12").assertIsDisplayed()
+        } catch (failure: AssertionError) {
+            runCatching { trace.capture("ui04-last-book-failure") }.exceptionOrNull()?.let(failure::addSuppressed)
+            throw failure
+        }
         rule.onNodeWithText("Письма с севера · 12").assertIsDisplayed()
         back()
         rule.onNodeWithTag("record-extra-12").assertIsDisplayed()
+    }
+
+    @Test fun bookPinMenuTracksActualStateAndDismissesOnAndroidBack(): Unit = LibraryTestTrace("ui04-pin-menu").use { trace ->
+        demo(DemoScenario.MANY)
+        val pinAction = hasText("Закрепить книгу")
+        val unpinAction = hasText("Открепить книгу")
+        val menuAction = pinAction or unpinAction
+        val pin = rule.onNode(pinAction)
+        val unpin = rule.onNode(unpinAction)
+        rule.onNodeWithText("Закрепить").assertDoesNotExist()
+        rule.onNodeWithText("Открепить").assertDoesNotExist()
+
+        val pinnedBookMenu = rule.onNodeWithTag("pin-menu-garden").assertIsDisplayed()
+            .assertContentDescriptionEquals("Действия книги «Сад между строк»")
+        val touchSize = pinnedBookMenu.fetchSemanticsNode().size
+        val minimum = 48f * rule.activity.resources.displayMetrics.density
+        assertTrue("Menu touch target must be at least 48 × 48 dp", touchSize.width >= minimum - 0.5f &&
+            touchSize.height >= minimum - 0.5f)
+        pinnedBookMenu.performTouchInput { click(center) }
+        unpin.assertIsDisplayed()
+        pin.assertDoesNotExist()
+        trace.shell("input keyevent KEYCODE_BACK")
+        // Android key delivery and native popup window updates run outside the Compose test clock.
+        rule.waitUntilDoesNotExist(menuAction, timeoutMillis = 5_000)
+        pinnedBookMenu.assertIsDisplayed()
+        assertEquals(listOf("garden", "atlas"), model().state.value.reading.pins.map { it.value })
+
+        val id = "extra-12"
+        val menu = rule.onNodeWithTag("pin-menu-$id")
+        menu.showBookPart("pin-menu-$id").assertIsDisplayed().performTouchInput { click(center) }
+        unpin.assertDoesNotExist()
+        pin.assertIsDisplayed().performTouchInput { click(center) }
+        rule.waitUntilDoesNotExist(menuAction, timeoutMillis = 5_000)
+        val reading = model().state.value.reading
+        assertEquals(listOf("garden", "atlas", id), reading.pins.map { it.value })
+        assertEquals(reading.pins, reading.books.take(3).map { it.id })
+        rule.onNodeWithTag("pin-position-$id").showBookPart("pin-position-$id").assertTextEquals("Закреплена · 3")
+
+        menu.showBookPart("pin-menu-$id").assertIsDisplayed().performTouchInput { click(center) }
+        pin.assertDoesNotExist()
+        unpin.assertIsDisplayed().performTouchInput { click(center) }
+        rule.waitUntilDoesNotExist(menuAction, timeoutMillis = 5_000)
+        assertEquals(listOf("garden", "atlas"), model().state.value.reading.pins.map { it.value })
+        assertEquals(id, model().state.value.reading.books.last().id.value)
+        rule.onNodeWithTag("pin-up-$id").assertDoesNotExist()
+        rule.onNodeWithTag("pin-down-$id").assertDoesNotExist()
     }
 
     @Test fun statisticsUsesOneCardSequentialPeriodsAndSeparateOutlets() {

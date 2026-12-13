@@ -82,6 +82,15 @@ fun LineIcon(name: String) {
                 "Назад" -> drawPath(Path().apply {
                     moveTo(15f, 4f); lineTo(7f, 12f); lineTo(15f, 20f)
                 }, color, style = outline)
+                "Информация о книге" -> {
+                    drawCircle(color, radius = 8f, center = Offset(12f, 12f), style = outline)
+                    drawCircle(color, radius = .9f, center = Offset(12f, 8.5f))
+                    drawLine(color, Offset(12f, 11.5f), Offset(12f, 16f),
+                        strokeWidth = 1.5f, cap = StrokeCap.Round)
+                }
+                "Действия книги" -> {
+                    for (y in listOf(6f, 12f, 18f)) drawCircle(color, radius = 1.5f, center = Offset(12f, y))
+                }
                 else -> {
                     // Six equally spaced teeth, rounded joins, and a concentric centre hole.
                     val gear = Path()

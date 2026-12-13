@@ -348,9 +348,6 @@ private fun BookDetails(book: LibraryBook, fixedLines: Boolean, modifier: Modifi
             }) {
             Box(Modifier.fillMaxWidth(book.progress).fillMaxHeight().background(colors.accent))
         }
-        val bookmark = book.separateBookmark
-        if (bookmark != null) Text("Закладка: $bookmark", style = JournalType.caption, color = colors.textSecondary)
-        else if (fixedLines) Text(" ", Modifier.clearAndSetSemantics {}, style = JournalType.caption)
         Text(rating, Modifier.semantics {
             if (book.rating != null) contentDescription = "Оценка ${rating.removePrefix("☆ ")}"
         }, style = JournalType.secondary, color = colors.textSecondary)

@@ -15,6 +15,7 @@
 | [IMPLEMENTATION_PLAN2.1](../IMPLEMENTATION_PLAN.md) | 33 карточки: REV-02, принятый UI-02, объединённый UI-02.1 с Full 207/207 PASS; полная аналитика UI-09, достижения UI-12, библиотека UI-03 |
 | [TEST_PLAN2.1](../TEST_PLAN.md) | 27 сохранённых REV-T и 22 будущих REV2-T, маршруты/AC/NFR/QA/A55, без изменения Kotlin-тестов |
 | [UI03-D01–D33](decisions/UI-03-library.md), [ADR-15](decisions/adr/ADR-15-library-demo-state.md), [UI-03](acceptance/UI-03.md) | Решения, UDF, доказательства и ручная приёмка библиотеки |
+| [REV-03](decisions/REV-03-book-progress.md), [UI04-D01–D30](decisions/UI-04-book-details.md), [ADR-16](decisions/adr/ADR-16-book-visit.md), [UI-04](acceptance/UI-04.md) | Рубеж и опора, каркас книги, демонстрационные наборы и приёмка |
 | [Реестр решений](decisions/DECISION_REGISTER.md), [У1–У8](decisions/APPROVED_SIMPLIFICATIONS.md) | Приоритет/происхождение, замена только представления |
 | [Аудит](audit/PRODUCT_AUDIT.md), [каталог А3](audit/Читательский_дневник_каталог_достижений_А3_утверждён.md) | Сохранённые инварианты и анализ дублирования/технических деталей; пороги/награды прежние |
 | [ADR index](decisions/adr/README.md), [дизайн](design/README.md) | Сохранённые принципы/история UI-01 и границы REV-02 |
@@ -27,7 +28,7 @@
 
 [UI-01](acceptance/UI-01.md), [A55](acceptance/UI-01-GALAXY-A55.md), [REV-01](acceptance/REV-01.md), [MIGRATION-01](acceptance/MIGRATION-01.md), [публикация](PUBLICATION.md) сохраняют факты/результаты своих дат без переписывания. ADR-10/11 имеют только новые пометки о статусе UI-части/текущем документационном scope, исходное тело сохранено.
 
-PR №2 e7be6c1 и PR №4 8a5b2e0 открыты, не приняты/не объединены, их ветки/история/описания/статусы неприкосновенны. PR №4 Quick/Full PASS/READY FOR MANUAL ACCEPTANCE/A55 NOT RUN относится к прежней структуре; его код/отчёт читаются по точному SHA, не копируются поверх действующей документации. UI-02 принят владельцем 27 ноября 2026 г. UI-03 прошёл ручную приёмку на Galaxy A55 (9/9 PASS) и повторный независимый аудит (PASS). Владелец разрешил Full CI.
+PR №2 e7be6c1 и PR №4 8a5b2e0 открыты, не приняты/не объединены, их ветки/история/описания/статусы неприкосновенны. PR №4 Quick/Full PASS/READY FOR MANUAL ACCEPTANCE/A55 NOT RUN относится к прежней структуре; его код/отчёт читаются по точному SHA, не копируются поверх действующей документации. UI-02 принят владельцем 27 ноября 2026 г. UI-03 **ACCEPTED / MERGED** через [PR №9](https://github.com/GlebSkorobogatov/reading-journal-android-public/pull/9). Galaxy A55 9/9, Full CI 295/295 и Quick CI на main `fc2c5c94894234d4dd02f1dedcb08e0c4870e058` — PASS.
 
 ## Контроль целостности и остановка
 

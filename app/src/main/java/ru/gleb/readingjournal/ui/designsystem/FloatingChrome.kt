@@ -222,18 +222,7 @@ internal fun JournalChrome(
                     }
                 }
                 Spacer(Modifier.width(Space.sm))
-                Box(Modifier.testTag("chrome-action").size(Metric.touch)
-                    .clip(JournalShape.islandAction)
-                    .then(if (fullyHidden) Modifier else Modifier
-                        .semantics(mergeDescendants = true) { contentDescription = actionLabel }
-                        .clickable(onClick = onAction))) {
-                    Surface(Modifier.fillMaxSize(), shape = JournalShape.islandAction,
-                        color = colors.surface,
-                        border = BorderStroke(Metric.border, colors.outline),
-                        shadowElevation = Metric.shadow) {
-                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { LineIcon(actionLabel) }
-                    }
-                }
+                JournalIslandAction(actionLabel, onAction, Modifier.testTag("chrome-action"), shown = !fullyHidden)
             }
         }
         if (tabs != null) {
@@ -279,6 +268,20 @@ internal fun JournalChrome(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+internal fun JournalIslandAction(label: String, onClick: () -> Unit, modifier: Modifier = Modifier,
+    shown: Boolean = true) {
+    val colors = LocalJournalColors.current
+    Box(modifier.size(Metric.touch).clip(JournalShape.islandAction)
+        .then(if (shown) Modifier.semantics(mergeDescendants = true) { contentDescription = label }
+            .clickable(onClick = onClick) else Modifier)) {
+        Surface(Modifier.fillMaxSize(), shape = JournalShape.islandAction, color = colors.surface,
+            border = BorderStroke(Metric.border, colors.outline), shadowElevation = Metric.shadow) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { LineIcon(label) }
         }
     }
 }

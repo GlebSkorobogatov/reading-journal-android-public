@@ -115,7 +115,7 @@ private fun MetricCell(label: String, accessibleLabel: String, quantity: Quantit
     }
 }
 
-private fun plural(count: Int, one: String, few: String, many: String) = when {
+internal fun plural(count: Int, one: String, few: String, many: String) = when {
     count % 100 in 11..14 -> many
     count % 10 == 1 -> one
     count % 10 in 2..4 -> few
@@ -167,7 +167,7 @@ private fun OverviewCard(onClick: () -> Unit, tag: String, label: String,
 }
 
 /** Keep display grouping breakable on narrow cells, including legacy Android font scaling. */
-private fun formatCount(value: Int): String =
+internal fun formatCount(value: Int): String =
     NumberFormat.getIntegerInstance(Locale.forLanguageTag("ru-RU")).format(value)
         .map { if (it.isWhitespace() || Character.isSpaceChar(it)) ' ' else it }.joinToString("")
 

@@ -53,7 +53,6 @@ internal object LibraryFixtures {
             lastRead = if (index % 4 == 1) null else date.minusDays((index + 1L) % 18),
             pages = pages,
             reached = reached,
-            bookmark = if (index == 0) 120 else reached,
             confirmedPages = if (index == 0) 41 else reached / 2,
             tagIds = when (index) {
                 0 -> setOf("nature", "travel", "maps")
