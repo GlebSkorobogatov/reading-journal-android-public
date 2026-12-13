@@ -370,7 +370,8 @@ class RootTouchHandoffTest {
         val towardsNext = trial.to.ordinal > trial.from.ordinal
         val start = onUi {
             val pager = bounds("root-pager")
-            Offset(pager.left + pager.width * if (towardsNext) .90f else .10f, pager.center.y)
+            val x = pager.left + pager.width * if (towardsNext) .90f else .10f
+            if (trial.from == Page.LIBRARY) librarySwipeStart(x) else Offset(x, pager.center.y)
         }
         val width = onUi { bounds("root-pager").width }
         val fraction = if (trial.kind == Stroke.SHORT || trial.kind == Stroke.CANCEL) .28f else .61f
@@ -385,6 +386,27 @@ class RootTouchHandoffTest {
             rule.mainClock.advanceTimeByFrame()
         }
         return start + Offset(distance, 0f)
+    }
+
+    private fun librarySwipeStart(x: Float): Offset {
+        val statuses = findTag("library-statuses")?.boundsInWindow ?: Rect.Zero
+        val card = find {
+            val tag = it.config.getOrNull(SemanticsProperties.TestTag)
+            if (tag?.startsWith("library-book-") == true) {
+                val visible = it.boundsInWindow
+                x > visible.left && x < visible.right && visible.height > pixels(12)
+            } else {
+                false
+            }
+        }
+        assertNotNull("A visible library book must be under the swipe's start column", card)
+        val area = card!!.boundsInWindow
+        val start = Offset(x, area.top + minOf(pixels(20), area.height / 2))
+        assertTrue("Swipe start must hit the library book: start=$start, book=$area", start in area)
+        assertTrue("Swipe start must be below the horizontal status strip: start=$start, strip=$statuses",
+            start.y >= statuses.bottom && start !in statuses)
+        Log.i("RootTouchHandoff", "Library swipe DOWN=$start book=$area statusStrip=$statuses")
+        return start
     }
 
     private fun moveAndRead(page: Page, point: Offset): Position {
