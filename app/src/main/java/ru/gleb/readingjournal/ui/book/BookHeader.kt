@@ -1,13 +1,13 @@
 package ru.gleb.readingjournal.ui.book
 
-import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.ScrollableState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -34,6 +34,36 @@ import androidx.compose.ui.util.lerp
 import kotlin.math.floor
 import kotlin.math.roundToInt
 import ru.gleb.readingjournal.ui.designsystem.*
+
+internal class BookHeaderScroll(initialPosition: Float = 0f) {
+    private var requestedPosition by mutableFloatStateOf(initialPosition)
+    var maximum by mutableIntStateOf(0)
+    val position: Float get() = requestedPosition.coerceAtMost(maximum.toFloat())
+    val state = ScrollableState { delta ->
+        val before = position
+        val after = (before + delta).coerceIn(0f, maximum.toFloat())
+        if (after != before) requestedPosition = after
+        after - before
+    }
+
+    companion object {
+        val Saver: Saver<BookHeaderScroll, Float> = Saver(
+            save = { it.requestedPosition },
+            restore = { BookHeaderScroll(it) },
+        )
+    }
+}
+
+private fun Modifier.headerViewport(scroll: BookHeaderScroll) = layout { measurable, constraints ->
+    val content = measurable.measure(constraints.copy(maxHeight = Constraints.Infinity))
+    val height = content.height.coerceAtMost(constraints.maxHeight)
+    // A compact animation frame can temporarily have no overflow. Clamp placement while
+    // leaving the requested position available when this tab's header expands again.
+    scroll.maximum = content.height - height
+    layout(content.width, height) {
+        content.placeRelative(0, -scroll.position.roundToInt())
+    }
+}
 
 @Composable
 internal fun BookIslands(
@@ -67,7 +97,7 @@ internal fun BookHeader(
     wideAndShort: Boolean,
     stackCompactProgress: Boolean,
     modifier: Modifier = Modifier,
-    overflow: ScrollState? = null,
+    overflow: BookHeaderScroll? = null,
 ) {
     val fontScale = LocalDensity.current.fontScale
     val cover = book.cover?.let { painterResource(it) }
@@ -79,7 +109,7 @@ internal fun BookHeader(
     val titleStyle = lerp(JournalType.book, compactTitle, fraction)
     val titleMeasurer = rememberTextMeasurer()
     // The parent coordinates drags and flings with collapse and the current tab.
-    val overflowViewport = if (overflow == null) Modifier else Modifier.verticalScroll(overflow, enabled = false)
+    val overflowViewport = if (overflow == null) Modifier else Modifier.headerViewport(overflow)
     Layout(
         modifier = modifier.fillMaxWidth().heightIn(max = maximumHeight).clipToBounds()
             .then(overflowViewport)

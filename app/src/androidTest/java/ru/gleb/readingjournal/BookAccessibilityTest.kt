@@ -26,6 +26,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -45,8 +46,9 @@ import ru.gleb.readingjournal.ui.designsystem.JournalTheme
 import ru.gleb.readingjournal.ui.designsystem.LocalJournalDark
 
 class BookAccessibilityTest {
+    private val animationScale = mutableFloatStateOf(0f)
     @get:Rule val rule = createComposeRule(ComposeUiTestConfig(effectContext = object : MotionDurationScale {
-        override val scaleFactor = 0f
+        override val scaleFactor get() = animationScale.floatValue
     }))
 
     private val source = ReadingDemoFixtures.create(DemoScenario.LONG_TEXT).books
@@ -94,20 +96,32 @@ class BookAccessibilityTest {
     }
 
     @Test fun shortWideHeaderScrollsToBookDetailsWithLargeTextAndFixedTabs() {
+        assertExpandedHeaderOverflow(500, 320)
+    }
+
+    @Test fun narrowPortraitHeaderScrollsToBookDetailsWithLargeTextAndFixedTabs() {
+        assertExpandedHeaderOverflow(320, 480)
+    }
+
+    private fun startInSafeViewport(width: Int, height: Int) {
         rule.setContent {
             // Apply the host's real system insets before defining the synthetic safe viewport.
             Box(Modifier.windowInsetsPadding(WindowInsets.safeDrawing)) {
                 CompositionLocalProvider(LocalDensity provides Density(1f, 2f)) {
                     JournalTheme(ThemeMode.LIGHT) {
-                        Box(Modifier.size(500.dp, 320.dp).testTag("short-wide-book-viewport")) {
+                        Box(Modifier.size(width.dp, height.dp).testTag("sized-book-viewport")) {
                             BookScreen(book, BookTab.READING, onBack = {}, onInformation = {})
                         }
                     }
                 }
             }
         }
-        assertEquals(IntSize(500, 320), rule.onNodeWithTag("short-wide-book-viewport")
+        assertEquals(IntSize(width, height), rule.onNodeWithTag("sized-book-viewport")
             .fetchSemanticsNode().layoutInfo.coordinates.size)
+    }
+
+    private fun assertExpandedHeaderOverflow(width: Int, height: Int) {
+        startInSafeViewport(width, height)
         val header = rule.onNodeWithTag("book-header")
         val tabs = rule.onNodeWithTag("book-tabs").assertIsDisplayed()
         val title = rule.onNodeWithTag("book-title").assertTextEquals(book.title)
@@ -144,7 +158,7 @@ class BookAccessibilityTest {
         )
         val lastLine = titleLayout.single().let { it.lineCount - 1 }
         var titleEndVisible = false
-        for (step in 0..32) {
+        for (step in 0..64) {
             val viewport = header.fetchSemanticsNode().boundsInWindow
             val titleY = title.fetchSemanticsNode().layoutInfo.coordinates.localToWindow(Offset.Zero).y
             val lastLineTop = titleY + titleLayout.single().getLineTop(lastLine)
@@ -164,6 +178,44 @@ class BookAccessibilityTest {
         rule.onNodeWithTag("book-tab-reading").assertIsSelected()
         header.performTouchInput { swipeLeft() }
         rule.onNodeWithTag("book-tab-statistics").assertIsSelected()
+    }
+
+    @Test fun expandedTabRestoresItsHeaderOffsetAfterAVisitToACompactTab() {
+        animationScale.floatValue = 1f
+        startInSafeViewport(500, 320)
+        val header = rule.onNodeWithTag("book-header")
+        val cover = rule.onNodeWithTag("book-cover")
+        val title = rule.onNodeWithTag("book-title")
+        fun range() = header.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
+        fun coverWidth() = cover.fetchSemanticsNode().layoutInfo.coordinates.size.width
+        fun titleY() = title.fetchSemanticsNode().layoutInfo.coordinates.localToWindow(Offset.Zero).y
+
+        val expandedCover = coverWidth()
+        val readingScroll = range().maxValue() * .6f
+        assertTrue("The expanded Reading header must overflow", readingScroll > 24f)
+        header.performSemanticsAction(SemanticsActions.ScrollBy) { assertTrue(it(0f, readingScroll)) }
+        val savedOffset = range().value()
+        assertEquals(readingScroll, savedOffset, 1f)
+        val savedTitleY = titleY()
+
+        rule.onNodeWithTag("book-tab-statistics").performClick().assertIsSelected()
+        assertEquals("Statistics starts with its own offset", 0f, range().value(), 1f)
+        val statisticsEnd = range().maxValue()
+        header.performSemanticsAction(SemanticsActions.ScrollBy) { assertTrue(it(0f, statisticsEnd)) }
+        assertEquals(statisticsEnd, range().value(), 1f)
+        rule.onNodeWithTag("book-content-statistics").performTouchInput {
+            down(center)
+            moveBy(Offset(0f, -150f), delayMillis = 300)
+            moveBy(Offset(0f, -1f), delayMillis = 400)
+            up()
+        }
+        assertTrue("Statistics must leave the header fully compact", coverWidth() < expandedCover)
+        rule.onNodeWithText(book.author).assertDoesNotExist()
+
+        rule.onNodeWithTag("book-tab-reading").performClick().assertIsSelected()
+        assertEquals(expandedCover, coverWidth())
+        assertEquals("Reading must restore its own expanded header offset", savedOffset, range().value(), 1f)
+        assertEquals(savedTitleY, titleY(), 1f)
     }
 
     @Test fun zeroMotionFinishesTheHeaderAndTabWithoutAnIntermediateRestState() {
