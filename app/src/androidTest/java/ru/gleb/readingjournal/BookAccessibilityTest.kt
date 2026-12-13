@@ -2,10 +2,13 @@ package ru.gleb.readingjournal
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.pager.PagerState
@@ -92,10 +95,13 @@ class BookAccessibilityTest {
 
     @Test fun shortWideHeaderScrollsToBookDetailsWithLargeTextAndFixedTabs() {
         rule.setContent {
-            CompositionLocalProvider(LocalDensity provides Density(1f, 2f)) {
-                JournalTheme(ThemeMode.LIGHT) {
-                    Box(Modifier.size(500.dp, 320.dp).testTag("short-wide-book-viewport")) {
-                        BookScreen(book, BookTab.READING, onBack = {}, onInformation = {})
+            // Apply the host's real system insets before defining the synthetic safe viewport.
+            Box(Modifier.windowInsetsPadding(WindowInsets.safeDrawing)) {
+                CompositionLocalProvider(LocalDensity provides Density(1f, 2f)) {
+                    JournalTheme(ThemeMode.LIGHT) {
+                        Box(Modifier.size(500.dp, 320.dp).testTag("short-wide-book-viewport")) {
+                            BookScreen(book, BookTab.READING, onBack = {}, onInformation = {})
+                        }
                     }
                 }
             }
@@ -103,7 +109,7 @@ class BookAccessibilityTest {
         assertEquals(IntSize(500, 320), rule.onNodeWithTag("short-wide-book-viewport")
             .fetchSemanticsNode().layoutInfo.coordinates.size)
         val header = rule.onNodeWithTag("book-header")
-        val tabs = rule.onNodeWithTag("book-tabs")
+        val tabs = rule.onNodeWithTag("book-tabs").assertIsDisplayed()
         val title = rule.onNodeWithTag("book-title").assertTextEquals(book.title)
         val cover = rule.onNodeWithTag("book-cover")
         val titleLayout = mutableListOf<TextLayoutResult>()
@@ -111,6 +117,7 @@ class BookAccessibilityTest {
         assertFalse("The expanded title must keep every line", titleLayout.single().hasVisualOverflow)
 
         val initialTabs = tabs.fetchSemanticsNode().boundsInWindow
+        assertTrue("The safe viewport keeps at least a 48 px tab target", initialTabs.height >= 48f)
         val initialCoverWidth = cover.fetchSemanticsNode().layoutInfo.coordinates.size.width
         val initialTitleY = title.fetchSemanticsNode().layoutInfo.coordinates.localToWindow(Offset.Zero).y
         header.performTouchInput {
