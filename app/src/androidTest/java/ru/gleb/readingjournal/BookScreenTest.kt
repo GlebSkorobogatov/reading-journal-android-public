@@ -8,6 +8,7 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.unit.dp
+import androidx.core.content.edit
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
@@ -61,16 +62,22 @@ class BookScreenTest {
     }
 
     @Test fun libraryAndBookRoundTheSameFractionWhileTrackKeepsTheOriginalRatio() {
-        rule.onNode(hasContentDescription("Библиотека") and hasClickAction()).performClick()
-        rule.onNode(hasContentDescription("Список") and hasClickAction()).performClick()
-        val card = "library-book-library-4"
-        node("library-scroll").performScrollToNode(hasTestTag(card))
-        rule.onNode(hasText("50%") and hasAnyAncestor(hasTestTag(card)), useUnmergedTree = true)
-            .assertIsDisplayed()
-        node(card).performClick()
-        node("book-progress-label").assertTextEquals("124 из 249 стр. — 50%")
-        assertEquals(124f / 249, node("book-progress-track").fetchSemanticsNode()
-            .config[SemanticsProperties.ProgressBarRangeInfo].current, .00001f)
+        val preferences = rule.activity.getSharedPreferences("library_demo", 0)
+        val previousLayout = preferences.getString("layout", null)
+        try {
+            rule.onNode(hasContentDescription("Библиотека") and hasClickAction()).performClick()
+            rule.onNode(hasContentDescription("Список") and hasClickAction()).performClick()
+            val card = "library-book-library-4"
+            node("library-scroll").performScrollToNode(hasTestTag(card))
+            rule.onNode(hasText("50%") and hasAnyAncestor(hasTestTag(card)), useUnmergedTree = true)
+                .assertIsDisplayed()
+            node(card).performClick()
+            node("book-progress-label").assertTextEquals("124 из 249 стр. — 50%")
+            assertEquals(124f / 249, node("book-progress-track").fetchSemanticsNode()
+                .config[SemanticsProperties.ProgressBarRangeInfo].current, .00001f)
+        } finally {
+            preferences.edit(commit = true) { putString("layout", previousLayout) }
+        }
     }
 
     @Test fun informationKeepsTheVisitAndAReopeningStartsFromReading() {

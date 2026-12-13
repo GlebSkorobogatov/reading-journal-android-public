@@ -579,11 +579,15 @@ class LibraryTest {
         var testFailure: Throwable? = null
         try {
             trace.step("open library") { open() }
+            val search = rule.onNodeWithTag("library-search")
             for (font in listOf(1f, 1.3f, 1.5f, 2f)) {
                 trace.note("START fontScale=$font")
                 trace.shell("settings put system font_scale $font")
                 waitForResumedConfiguration(trace, lifecycle, "fontScale=$font") { abs(it.fontScale - font) < .01f }
-                trace.step("search is visible at fontScale=$font") { rule.onNodeWithTag("library-search").assertIsDisplayed() }
+                trace.step("search is visible at fontScale=$font") {
+                    rule.waitUntil("Search is displayed after font configuration changed", 5_000) { search.isDisplayed() }
+                    search.assertIsDisplayed()
+                }
                 trace.step("reveal sorting at fontScale=$font") { scroll().performScrollToIndex(2) }
                 trace.step("open sorting at fontScale=$font") { control("Сортировка").performClick() }
                 trace.step("Apply is visible at fontScale=$font") { rule.onNodeWithText("Применить").assertIsDisplayed() }
@@ -591,7 +595,10 @@ class LibraryTest {
                 trace.step("verify sorting closed at fontScale=$font") {
                     rule.waitUntilDoesNotExist(hasText("Применить"), 5_000)
                 }
-                trace.step("return to search at fontScale=$font") { scroll().performScrollToIndex(0) }
+                trace.step("return to search at fontScale=$font") {
+                    scroll().performScrollToIndex(0)
+                    rule.waitUntil("Search is displayed after scrolling to the top", 5_000) { search.isDisplayed() }
+                }
                 if (font == 2f) captureConfiguration(trace, "11-large-font")
                 trace.note("END fontScale=$font")
             }

@@ -146,7 +146,7 @@ class FloatingChromeShellTest {
         rule.onNodeWithTag("reading-feed").performScrollToNode(hasTestTag("open-atlas"))
         rule.onNodeWithTag("open-atlas").performSemanticsAction(SemanticsActions.OnClick)
         rule.onNodeWithContentDescription("Назад").assertIsDisplayed()
-        rule.onAllNodes(tab).assertCountEquals(0)
+        assertBookNavigation()
         rule.onNodeWithContentDescription("Назад").performClick()
         rule.onNodeWithContentDescription("Настройки").assertIsDisplayed()
         rule.onNode(tab and hasContentDescription("Статистика")).performClick()
@@ -220,7 +220,7 @@ class FloatingChromeShellTest {
         rule.onNodeWithTag("reading-feed").performScrollToNode(hasTestTag("open-atlas"))
         rule.onNodeWithTag("open-atlas").performClick()
         rule.onNodeWithContentDescription("Назад").assertIsDisplayed()
-        rule.onAllNodes(tab).assertCountEquals(0)
+        assertBookNavigation()
         rule.onNodeWithText("Атлас тихих открытий").assertIsDisplayed()
         rule.onNodeWithContentDescription("Назад").performClick()
         rule.onNodeWithContentDescription("Настройки").assertIsDisplayed()
@@ -268,6 +268,14 @@ class FloatingChromeShellTest {
 
     private fun chromeProgress(): Float = rule.onNodeWithTag("chrome-progress", useUnmergedTree = true)
         .fetchSemanticsNode().config[SemanticsProperties.StateDescription].toFloat()
+
+    private fun assertBookNavigation() {
+        rule.onNodeWithTag("chrome-tabs").assertDoesNotExist()
+        rule.onAllNodes(tab).assertCountEquals(3)
+        for (page in listOf("reading", "statistics", "notes")) {
+            rule.onNode(tab and hasTestTag("book-tab-$page")).assertIsDisplayed()
+        }
+    }
 
     private fun shot(name: String) {
         rule.waitForIdle()

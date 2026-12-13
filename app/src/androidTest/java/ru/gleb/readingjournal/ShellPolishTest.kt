@@ -35,12 +35,16 @@ class ShellPolishTest {
             rule.onNode(hasContentDescription("Библиотека") and hasClickAction()).assertIsSelected()
             screenshot("polish-$theme-library")
 
-            // The two live roots replaced their UI-01 placeholders. Their child stubs
-            // still use the same centering contract, with a system inset at the bottom.
+            // Book Information and Achievements still use the shared placeholder layout.
             rule.onNode(hasContentDescription("Читаю сейчас") and hasClickAction()).performClick()
             rule.onNodeWithTag("reading-feed").performScrollToNode(hasTestTag("open-atlas"))
             rule.onNodeWithTag("open-atlas").performClick()
-            assertPlaceholderCentered("Book/$theme")
+            rule.onNodeWithTag("book-details-atlas").assertIsDisplayed()
+            rule.onNodeWithTag("book-information").performClick()
+            rule.onNodeWithText("Информация о книге").assertIsDisplayed()
+            assertPlaceholderCentered("Book information/$theme")
+            rule.onNodeWithContentDescription("Назад").performClick()
+            rule.onNodeWithTag("book-details-atlas").assertIsDisplayed()
             rule.onNodeWithContentDescription("Назад").performClick()
             rule.onNode(hasContentDescription("Статистика") and hasClickAction()).performClick()
             rule.onNodeWithTag("xp-card").performClick()

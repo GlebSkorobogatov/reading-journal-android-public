@@ -153,13 +153,15 @@ class BookTouchHandoffTest {
             val horizontalGap = contact.unfinishedWidth
             val actualGap = eventTime - eventAtRelease
             val clockGap = rule.mainClock.currentTime - clockAtRelease
-            Log.i("BookTouchHandoff", "${trial.from}→${trial.to} cancel=${trial.cancel}, " +
+            val label = "$trial, " +
                 "eventGap=${actualGap}ms clockGap=${clockGap}ms " +
                 "dispatchGap=${(realAtDown - realAtRelease) / 1_000_000.0}ms, " +
-                "unfinishedWidth=${horizontalGap}px (release=${fractionAtRelease}px)")
+                "unfinishedWidth=${horizontalGap}px (release=${fractionAtRelease}px)"
+            Log.i("BookTouchHandoff", label)
             assertEquals("Event release-to-DOWN interval", trial.gap, actualGap)
             assertEquals("No automatic animation time elapsed between contacts", trial.gap, clockGap)
-            assertTrue("The pager must be fractional on vertical DOWN", horizontalGap > 1f)
+            assertTrue("$label: The pager must be fractional on horizontal release", fractionAtRelease > 1f)
+            assertTrue("$label: The pager must be fractional on vertical DOWN", horizontalGap > 1f)
             if (trial.gap >= 50) {
                 assertTrue("The pager must have started settling before vertical DOWN",
                     horizontalGap < fractionAtRelease - 1f)
@@ -240,18 +242,22 @@ class BookTouchHandoffTest {
             onUi { find("book-information")?.config?.getOrNull(SemanticsActions.OnClick) == null })
     }
 
-    private fun swipe(trial: Trial): Offset = onUi {
-        val header = bounds("book-header")
+    private fun swipe(trial: Trial): Offset {
+        val header = onUi { bounds("book-header") }
         val towardsNext = trial.to.ordinal > trial.from.ordinal
         val start = Offset(header.left + header.width * if (towardsNext) .90f else .10f, header.center.y)
         val travel = header.width * (if (trial.cancel) .30f else .61f) * if (towardsNext) -1 else 1
         val stepDuration = if (trial.fast) 12L else 58L
-        send(MotionEvent.ACTION_DOWN, start)
+        onUi { send(MotionEvent.ACTION_DOWN, start) }
         val moves = 8
         repeat(moves) { move ->
-            send(MotionEvent.ACTION_MOVE, start + Offset(travel * (move + 1) / moves, 0f), after = stepDuration)
+            val point = start + Offset(travel * (move + 1) / moves, 0f)
+            onUi { send(MotionEvent.ACTION_MOVE, point, after = stepDuration) }
+            // Apply the drag and its layout while the first contact is still held.
+            // The measured interval starts at release after the final move.
+            rule.mainClock.advanceTimeByFrame()
         }
-        start + Offset(travel, 0f)
+        return start + Offset(travel, 0f)
     }
 
     private fun physicalTap(tab: BookTab) {
