@@ -4,15 +4,19 @@ import android.os.SystemClock
 import android.util.Log
 import android.view.InputDevice
 import android.view.MotionEvent
+import android.view.View
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -20,6 +24,7 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.unit.dp
+import kotlin.math.abs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -37,7 +42,7 @@ import ru.gleb.readingjournal.ui.designsystem.JournalTheme
 class BookTouchHandoffTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
 
-    private lateinit var activity: ComponentActivity
+    private lateinit var composeView: View
     private lateinit var root: SemanticsNode
     private val scene = mutableStateOf(Scene(READING))
     private var eventTime = 0L
@@ -97,13 +102,13 @@ class BookTouchHandoffTest {
     }
 
     private fun start(initial: Scene) {
-        activity = rule.activity
-        eventTime = SystemClock.uptimeMillis()
         scene.value = initial
         val books = ReadingDemoFixtures.create(DemoScenario.MULTIPLE).books
         rule.setContent {
             val current = scene.value
             val book = checkNotNull(findBookDetails(books.first { it.id.value == current.book }.id, emptyList(), books))
+            val host = LocalView.current
+            SideEffect { composeView = host }
             key(current) {
                 JournalTheme {
                     Box(Modifier.fillMaxWidth().height(440.dp)) {
@@ -114,6 +119,7 @@ class BookTouchHandoffTest {
         }
         root = rule.onRoot(useUnmergedTree = true).fetchSemanticsNode()
         rule.mainClock.autoAdvance = false
+        eventTime = SystemClock.uptimeMillis()
         assertSettled(initial.tab)
     }
 
@@ -124,6 +130,7 @@ class BookTouchHandoffTest {
     }
 
     private fun handoff(trial: Trial, savedExpandedWidth: Float? = null) {
+        val indicatorAtStart = onUi { bounds("book-tab-indicator").center.x }
         val stroke = swipe(trial)
         val expected = if (trial.cancel) trial.from else trial.to
         val clockAtRelease = rule.mainClock.currentTime
@@ -133,10 +140,12 @@ class BookTouchHandoffTest {
         var eventAtRelease = 0L
         var realAtRelease = 0L
         var fractionAtRelease = 0f
+        var indicatorAtRelease = 0f
 
         fun release() {
             eventAtRelease = eventTime + 8
             fractionAtRelease = unfinishedWidth()
+            indicatorAtRelease = bounds("book-tab-indicator").center.x
             realAtRelease = send(releaseAction, stroke, after = 8)
         }
 
@@ -145,7 +154,7 @@ class BookTouchHandoffTest {
             val targetX = if (towardRight != trial.cancel) .76f else .24f
             val point = Offset(region.left + region.width * targetX, region.center.y)
             return Contact(point, visual(expected), scroll(if (trial.cancel) trial.to else trial.from),
-                unfinishedWidth(), point in bounds(content(expected)))
+                unfinishedWidth(), visiblePage(expected)?.contains(point) == true)
         }
 
         fun nextDown(contact: Contact): Contact {
@@ -156,10 +165,15 @@ class BookTouchHandoffTest {
             val label = "$trial, " +
                 "eventGap=${actualGap}ms clockGap=${clockGap}ms " +
                 "dispatchGap=${(realAtDown - realAtRelease) / 1_000_000.0}ms, " +
-                "unfinishedWidth=${horizontalGap}px (release=${fractionAtRelease}px)"
+                "unfinishedWidth=${horizontalGap}px (release=${fractionAtRelease}px), " +
+                "header=${bounds("book-header")} firstEnd=$stroke secondDown=${contact.point} " +
+                "pager=${bounds("book-pager")} pages=${BookTab.entries.associateWith(::visiblePage)} " +
+                "indicator=$indicatorAtStart→$indicatorAtRelease→${bounds("book-tab-indicator").center.x}"
             Log.i("BookTouchHandoff", label)
             assertEquals("Event release-to-DOWN interval", trial.gap, actualGap)
             assertEquals("No automatic animation time elapsed between contacts", trial.gap, clockGap)
+            assertTrue("$label: The tab indicator must move during the horizontal drag",
+                abs(indicatorAtRelease - indicatorAtStart) > 1f)
             assertTrue("$label: The pager must be fractional on horizontal release", fractionAtRelease > 1f)
             assertTrue("$label: The pager must be fractional on vertical DOWN", horizontalGap > 1f)
             if (trial.gap >= 50) {
@@ -245,7 +259,10 @@ class BookTouchHandoffTest {
     private fun swipe(trial: Trial): Offset {
         val header = onUi { bounds("book-header") }
         val towardsNext = trial.to.ordinal > trial.from.ordinal
-        val start = Offset(header.left + header.width * if (towardsNext) .90f else .10f, header.center.y)
+        val start = Offset(
+            header.left + header.width * if (towardsNext) .86f else .14f,
+            header.top + header.height * .35f,
+        )
         val travel = header.width * (if (trial.cancel) .30f else .61f) * if (towardsNext) -1 else 1
         val stepDuration = if (trial.fast) 12L else 58L
         onUi { send(MotionEvent.ACTION_DOWN, start) }
@@ -271,11 +288,18 @@ class BookTouchHandoffTest {
     private fun send(action: Int, point: Offset, after: Long = 0): Long {
         eventTime += after
         if (action == MotionEvent.ACTION_DOWN) downTime = eventTime
-        val event = MotionEvent.obtain(downTime, eventTime, action, point.x, point.y, 0)
+        val origin = IntArray(2)
+        composeView.getLocationOnScreen(origin)
+        // Supply Compose's local point and keep MotionEvent's raw position in screen space.
+        val event = MotionEvent.obtain(downTime, eventTime, action, point.x + origin[0], point.y + origin[1], 0)
+        event.offsetLocation(-origin[0].toFloat(), -origin[1].toFloat())
         event.source = InputDevice.SOURCE_TOUCHSCREEN
         val dispatchTime = SystemClock.elapsedRealtimeNanos()
         try {
-            activity.dispatchTouchEvent(event)
+            val handled = composeView.dispatchTouchEvent(event)
+            if (action == MotionEvent.ACTION_DOWN) {
+                assertTrue("The pointer must hit the Compose fixture at $point", handled)
+            }
         } finally {
             event.recycle()
         }
@@ -291,11 +315,20 @@ class BookTouchHandoffTest {
 
     private fun assertSettled(tab: BookTab) = onUi {
         assertTrue("$tab must be selected", tagged("book-tab-${tab.name.lowercase()}").config[SemanticsProperties.Selected])
-        assertEquals("The selected tab fills the viewport", bounds("book-pager").width, bounds(content(tab)).width, 1f)
+        val page = checkNotNull(visiblePage(tab))
+        assertTrue("The selected tab has a nonempty viewport: $page", page.width > 0f && page.height > 0f)
+        assertEquals("The selected tab fills the viewport", bounds("book-pager").width, page.width, 1f)
     }
 
     private fun unfinishedWidth(): Float = bounds("book-pager").width -
-        BookTab.entries.maxOf { find(content(it))?.boundsInWindow?.width ?: 0f }
+        BookTab.entries.maxOf { visiblePage(it)?.width ?: 0f }
+
+    private fun visiblePage(tab: BookTab): Rect? {
+        val node = find(content(tab)) ?: return null
+        val page = Rect(node.positionInRoot, Size(node.size.width.toFloat(), node.size.height.toFloat()))
+        val visible = page.intersect(bounds("book-pager"))
+        return visible.takeIf { it.width > 0f && it.height > 0f }
+    }
 
     private fun visual(tab: BookTab) = Visual(
         bounds("book-cover").width,
@@ -306,7 +339,7 @@ class BookTouchHandoffTest {
     private fun scroll(tab: BookTab) =
         find(content(tab))?.config?.getOrNull(SemanticsProperties.VerticalScrollAxisRange)?.value?.invoke() ?: 0f
 
-    private fun bounds(tag: String): Rect = tagged(tag).boundsInWindow
+    private fun bounds(tag: String): Rect = tagged(tag).boundsInRoot
 
     private fun tagged(tag: String) = checkNotNull(find(tag)) { "No semantics node tagged $tag" }
 
