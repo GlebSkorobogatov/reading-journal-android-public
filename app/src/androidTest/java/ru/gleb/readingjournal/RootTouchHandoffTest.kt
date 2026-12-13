@@ -21,6 +21,7 @@ import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsPropertyKey
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.ComposeUiTestConfig
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.unit.dp
@@ -40,7 +41,7 @@ import ru.gleb.readingjournal.demo.ReadingDemoViewModel
 
 class RootTouchHandoffTest {
     private val motion = TestMotion()
-    @get:Rule val rule = createAndroidComposeRule<ComponentActivity>(effectContext = motion)
+    @get:Rule val rule = createAndroidComposeRule<ComponentActivity>(ComposeUiTestConfig(effectContext = motion))
 
     private lateinit var activity: ComponentActivity
     private lateinit var root: SemanticsNode
@@ -127,7 +128,7 @@ class RootTouchHandoffTest {
         val (point, before, targetBefore) = onUi {
             send(MotionEvent.ACTION_UP, end, after = 8)
             assertFractional(target)
-            val sourceBounds = bounds(source.feed)
+            val sourceBounds = bounds(source.viewport)
             assertTrue("The departing page must still be visible on the second DOWN", sourceBounds.width > 1f)
             send(MotionEvent.ACTION_DOWN, sourceBounds.center, after = 0)
             Triple(sourceBounds.center, scroll(source), scroll(target))
@@ -138,12 +139,12 @@ class RootTouchHandoffTest {
         val hiddenOffset = try {
             val firstMove = moveAndRead(source, first)
             assertTrue("The first MOVE must reach the departing page while it is visible", firstMove.scroll > before)
-            onUi { assertTrue("The departing page is still visible during the first MOVE", bounds(source.feed).width > 1f) }
+            onUi { assertTrue("The departing page is still visible during the first MOVE", bounds(source.viewport).width > 1f) }
 
             advance(650)
             rule.waitForIdle()
             val departingOffset = onUi {
-                assertEquals("The departing page must be invisible before the next MOVE", 0f, bounds(source.feed).width, 1f)
+                assertEquals("The departing page must be invisible before the next MOVE", 0f, bounds(source.viewport).width, 1f)
                 scroll(source)
             }
             val laterMove = moveAndRead(source, second)
@@ -268,8 +269,8 @@ class RootTouchHandoffTest {
             eventTime = eventTime,
         )
         fun down(): Contact {
-            val target = bounds(trial.expected.feed)
-            val point = target.center
+            val target = bounds(trial.expected.viewport)
+            val point = bounds(trial.expected.feed).center
             val pager = bounds("root-pager")
             val before = scroll(trial.expected)
             val outgoing = scroll(trial.other)
@@ -333,18 +334,26 @@ class RootTouchHandoffTest {
     }
 
     private fun prepare(from: Page, target: Page) {
-        navigate(target)
-        reset(target)
-        navigate(from)
+        // Setup uses the same taps and reset action, with animations disabled while
+        // arranging the fixture. The swipe starts after the original scale is restored.
+        val previousScale = motion.scaleFactor
+        motion.scaleFactor = 0f
+        try {
+            navigate(target)
+            reset(target)
+            navigate(from)
+        } finally {
+            motion.scaleFactor = previousScale
+        }
     }
 
     private fun reset(page: Page) {
-        onUi {
+        val changed = onUi {
             val node = findTag(page.feed)
             assertNotNull(node)
-            node!!.config[SemanticsActions.ScrollBy].action!!.invoke(0f, -pixels(2500))
+            scroll(page) > 0f && node!!.config[SemanticsActions.ScrollBy].action!!.invoke(0f, -pixels(2500))
         }
-        settle()
+        if (changed) settle()
         onUi {
             val axis = range(page.feed, SemanticsProperties.VerticalScrollAxisRange)
             assertTrue("$page must have vertical room in the fixture: ${axis.value()} of ${axis.maxValue()}",
@@ -400,10 +409,15 @@ class RootTouchHandoffTest {
     }
 
     private fun navigate(page: Page) {
-        onUi {
-            if (shell.rootPage != page.ordinal) physicalTap(page)
+        val changed = onUi {
+            if (shell.rootPage == page.ordinal && unfinished(page) <= 1f) {
+                false
+            } else {
+                physicalTap(page)
+                true
+            }
         }
-        settle()
+        if (changed) settle()
         assertSettled(page)
     }
 
@@ -428,7 +442,7 @@ class RootTouchHandoffTest {
     }
 
     private fun settle() {
-        advance(850)
+        advance(if (motion.scaleFactor == 0f) 64 else 850)
         rule.waitForIdle()
     }
 
@@ -445,7 +459,7 @@ class RootTouchHandoffTest {
         assertTrue("The root pager must still have a fractional position ($value px)", value > 1f)
     }
 
-    private fun unfinished(page: Page): Float = bounds("root-pager").width - bounds(page.feed).width
+    private fun unfinished(page: Page): Float = bounds("root-pager").width - bounds(page.viewport).width
 
     private fun scroll(page: Page): Float = range(page.feed, SemanticsProperties.VerticalScrollAxisRange).value()
 
@@ -478,10 +492,10 @@ class RootTouchHandoffTest {
         .uiAutomation.executeShellCommand(shellCommand).let { android.os.ParcelFileDescriptor.AutoCloseInputStream(it) }
         .bufferedReader().use { it.readText() }
 
-    private enum class Page(val title: String, val feed: String) {
+    private enum class Page(val title: String, val feed: String, val viewport: String = feed) {
         READING("Читаю сейчас", "reading-feed"),
         STATISTICS("Статистика", "statistics-feed"),
-        LIBRARY("Библиотека", "library-scroll"),
+        LIBRARY("Библиотека", "library-scroll", "library-screen"),
     }
 
     private enum class Stroke { FAST, SLOW, SHORT, CANCEL }

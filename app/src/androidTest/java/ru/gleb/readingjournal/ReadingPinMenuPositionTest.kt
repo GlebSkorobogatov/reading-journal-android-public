@@ -112,7 +112,8 @@ class ReadingPinMenuPositionTest {
                 popup.left >= window.left - tolerance && popup.right <= window.right + tolerance &&
                     popup.top >= window.top - tolerance && popup.bottom <= window.bottom + tolerance)
             val isBelow = abs(belowGap - gap) <= tolerance
-            val isAbove = abs(aboveGap) <= tolerance
+            // Material can move the popup upward to respect its vertical window margin near the bottom edge.
+            val isAbove = aboveGap >= -tolerance && aboveGap <= Space.xl.value * density() + tolerance
             assertTrue("Popup should open next to its button. $diagnostic", when (side) {
                 Side.BELOW -> isBelow
                 Side.ABOVE -> isAbove
