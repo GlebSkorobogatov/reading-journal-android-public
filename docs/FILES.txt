@@ -36,8 +36,10 @@ app/src/androidTest/java/ru/gleb/readingjournal/OverviewEvidenceTest.kt
 app/src/androidTest/java/ru/gleb/readingjournal/OverviewTest.kt
 app/src/androidTest/java/ru/gleb/readingjournal/PagerNestingTest.kt
 app/src/androidTest/java/ru/gleb/readingjournal/PreviewRenderTest.kt
+app/src/androidTest/java/ru/gleb/readingjournal/ReadingPinMenuPositionTest.kt
 app/src/androidTest/java/ru/gleb/readingjournal/RenderingTest.kt
 app/src/androidTest/java/ru/gleb/readingjournal/RootPagerTest.kt
+app/src/androidTest/java/ru/gleb/readingjournal/RootTouchHandoffTest.kt
 app/src/androidTest/java/ru/gleb/readingjournal/ShellPolishTest.kt
 app/src/androidTest/java/ru/gleb/readingjournal/ShellTest.kt
 app/src/androidTest/java/ru/gleb/readingjournal/SystemThemeTest.kt
@@ -47,6 +49,7 @@ app/src/debug/java/ru/gleb/readingjournal/testing/PreviewHostActivity.kt
 app/src/main/AndroidManifest.xml
 app/src/main/java/ru/gleb/readingjournal/app/JournalApp.kt
 app/src/main/java/ru/gleb/readingjournal/app/MainActivity.kt
+app/src/main/java/ru/gleb/readingjournal/app/RootPagerDrag.kt
 app/src/main/java/ru/gleb/readingjournal/app/ShellState.kt
 app/src/main/java/ru/gleb/readingjournal/demo/ComponentCatalog.kt
 app/src/main/java/ru/gleb/readingjournal/demo/ReadingDemoFixtures.kt

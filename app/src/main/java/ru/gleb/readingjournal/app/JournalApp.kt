@@ -9,6 +9,7 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.activity.SystemBarStyle
 import androidx.activity.BackEventCompat
@@ -16,7 +17,6 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerDefaults
@@ -28,12 +28,13 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.MotionDurationScale
 import androidx.activity.compose.LocalActivity
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.*
@@ -55,8 +56,9 @@ import ru.gleb.readingjournal.demo.ReadingDemoViewModel
 import ru.gleb.readingjournal.ui.book.*
 import ru.gleb.readingjournal.ui.overview.*
 import ru.gleb.readingjournal.ui.library.*
-import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
+import kotlin.coroutines.coroutineContext
 import ru.gleb.readingjournal.ui.designsystem.*
 
 private enum class RootTab(val route: String, val title: String) {
@@ -314,14 +316,14 @@ private fun AnimatedContentTransitionScope<NavBackStackEntry>.isSettingsReturn()
     initialState.destination.route == SettingsRoute && targetState.destination.route == SettingsUnderlayRoute
 
 /**
- * One chrome and one pager. The pager still performs the gesture. The selected page is kept in
+ * One chrome and one pager. The selected page is kept in
  * [ShellViewModel.rootPage], not in the pager's own saver: that saver also stores the fractional
  * offset, and a second configuration change can persist the pair before it has settled, so the
  * next layout snaps onto the neighbouring page. The pager is created on the saved page with no
  * offset, and a later gesture moves it from there. A tab or Back stores its page before the
  * animation, so a finger that is still settling cannot put the previous page back.
  * Scroll positions live beside the pager, so leaving a page or opening a child does not drop them.
- * HorizontalPager performs the gesture; a child that can scroll horizontally still receives it first.
+ * Horizontal drags wait for touch slop even during a fling. Scrollable children receive input first.
  */
 @Composable
 private fun RootPager(
@@ -337,24 +339,6 @@ private fun RootPager(
     val pageCount = RootTab.entries.size
     val pager = remember {
         RootPagerState(shell.rootPage.coerceIn(0, pageCount - 1)) { pageCount }
-    }
-    // A tab or Back chooses the page immediately. The settling finger must not write the page it
-    // was leaving over that choice. The epoch is not a clock: it only orders those two writers.
-    val choiceEpoch = remember { intArrayOf(0) }
-    fun choosePage(page: Int) {
-        choiceEpoch[0] = choiceEpoch[0] + 1
-        shell.rootPage = page
-    }
-    LaunchedEffect(pager) {
-        pager.interactionSource.interactions.collect { interaction ->
-            if (interaction is DragInteraction.Stop || interaction is DragInteraction.Cancel) {
-                val epoch = choiceEpoch[0]
-                snapshotFlow { pager.isScrollInProgress }.first { !it }
-                shell.rootPage = rootPageCommittedByGesture(
-                    epoch, choiceEpoch[0], pager.currentPage, shell.rootPage,
-                )
-            }
-        }
     }
     val scope = rememberCoroutineScope()
     val readingScroll = rememberLazyListState()
@@ -373,43 +357,82 @@ private fun RootPager(
     val pageSpring = remember {
         spring<Float>(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow)
     }
+    val fling = PagerDefaults.flingBehavior(
+        state = pager,
+        pagerSnapDistance = PagerSnapDistance.atMost(1),
+        snapAnimationSpec = pageSpring,
+        snapPositionalThreshold = 0.5f,
+    )
+    // Foundation's native snap fling uses its own duration scale. Keep its target and skip
+    // the spring when Android disables animations.
+    val immediateFling = PagerDefaults.flingBehavior(
+        state = pager,
+        pagerSnapDistance = PagerSnapDistance.atMost(1),
+        snapAnimationSpec = snap(),
+        snapPositionalThreshold = 0.5f,
+    )
+    // A tab or Back chooses the page immediately. A gesture that started earlier cannot
+    // replace that choice, including when a second pointer selected a tab during the drag.
+    var choiceEpoch by remember { mutableIntStateOf(0) }
+    var dragEpoch by remember { mutableIntStateOf(0) }
+    fun choosePage(page: Int) {
+        choiceEpoch++
+        shell.rootPage = page
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            pager.animateScrollToPage(page, animationSpec = pageSpring)
+        }
+    }
+    // Pager's default page connection can intercept a child's nested deltas during a fractional
+    // offset. Root drags own horizontal input; vertical lists keep their own scroll and fling.
+    val pageScroll = remember { object : NestedScrollConnection {} }
     val awayFromStart by remember { derivedStateOf { pager.currentPage != 0 || pager.settledPage != 0 } }
     val index by remember { derivedStateOf { pager.currentPage.coerceIn(0, RootTab.entries.lastIndex) } }
     val settled by remember { derivedStateOf { pager.settledPage.coerceIn(0, RootTab.entries.lastIndex) } }
     val position by remember { derivedStateOf { pager.currentPage + pager.currentPageOffsetFraction } }
-    BackHandler(active && awayFromStart) {
-        choosePage(0)
-        scope.launch { pager.animateScrollToPage(0, animationSpec = pageSpring) }
-    }
+    BackHandler(active && awayFromStart) { choosePage(0) }
     ShellPage(
         title = RootTab.entries[index].title,
         onAction = onOpenSettings,
         onTab = { label ->
             val target = RootTab.entries.indexOfFirst { it.title == label }
-            if (target >= 0) {
-                choosePage(target)
-                scope.launch { pager.animateScrollToPage(target, animationSpec = pageSpring) }
-            }
+            if (target >= 0) choosePage(target)
         },
         selection = position,
         settledTab = RootTab.entries[settled].title,
     ) {
         HorizontalPager(
             state = pager,
-            modifier = Modifier.fillMaxSize().testTag("root-pager"),
-            beyondViewportPageCount = 1,
-            flingBehavior = PagerDefaults.flingBehavior(
-                state = pager,
-                pagerSnapDistance = PagerSnapDistance.atMost(1),
-                snapAnimationSpec = pageSpring,
-                snapPositionalThreshold = 0.5f,
+            modifier = Modifier.fillMaxSize().testTag("root-pager").rootPagerDrag(
+                pager = pager,
+                enabled = active,
+                onSelect = ::choosePage,
+                onDragStarted = { dragEpoch = choiceEpoch },
+                onDragStopped = { velocity ->
+                    val epoch = dragEpoch
+                    if (epoch != choiceEpoch) {
+                        pager.animateScrollToPage(shell.rootPage, animationSpec = pageSpring)
+                    } else {
+                        val behavior = if (coroutineContext[MotionDurationScale]?.scaleFactor == 0f) {
+                            immediateFling
+                        } else {
+                            fling
+                        }
+                        pager.settleRootDrag(behavior, velocity)
+                        shell.rootPage = rootPageCommittedByGesture(
+                            epoch, choiceEpoch, pager.settledPage, shell.rootPage,
+                        )
+                    }
+                },
             ),
+            beyondViewportPageCount = 1,
+            userScrollEnabled = false,
+            pageNestedScrollConnection = pageScroll,
             key = { RootTab.entries[it].route },
         ) { page ->
             // Android can restore default input focus while this pager still has neighbours
             // composed outside the viewport. Focusing one would scroll it into view and replace
             // the selected tab, even though SavedStateHandle restored the correct page.
-            Box(Modifier.fillMaxSize().focusProperties {
+            Box(Modifier.fillMaxSize().keepRootScrollOnVisiblePage(pager, page).focusProperties {
                 onEnter = { if (page != pager.currentPage) cancelFocusChange() }
             }.focusGroup()) {
                 when (RootTab.entries[page]) {
@@ -492,8 +515,8 @@ private class RootPagerState(
  * the new one.
  */
 internal fun rootPageCommittedByGesture(
-    epochAtRelease: Int,
+    epochAtDragStart: Int,
     epochNow: Int,
     settledPage: Int,
     chosenPage: Int,
-): Int = if (epochAtRelease == epochNow) settledPage else chosenPage
+): Int = if (epochAtDragStart == epochNow) settledPage else chosenPage

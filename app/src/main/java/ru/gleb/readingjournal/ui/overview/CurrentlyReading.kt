@@ -98,7 +98,7 @@ private fun ReadingCard(
                     }
                 }
             }
-            ReadingPinMenu(book, pinned, onTogglePin, Modifier.matchParentSize())
+            ReadingPinMenu(book, pinned, onTogglePin, Modifier.align(Alignment.TopEnd))
         }
         val progress = ReachedProgress(book.reachedPage, book.totalPages)
         JournalProgress(
@@ -124,22 +124,20 @@ private fun ReadingCard(
 @Composable
 private fun ReadingPinMenu(book: ReadingBook, pinned: Boolean, onTogglePin: () -> Unit, modifier: Modifier) {
     var expanded by remember { mutableStateOf(false) }
-    Box(modifier, contentAlignment = Alignment.TopEnd) {
-        // Use the full header height as the menu anchor so a wrapped title stays clear.
-        Box(Modifier.width(Metric.touch).fillMaxHeight()) {
-            JournalIconButton("Действия книги «${book.title}»", { expanded = true },
-                Modifier.testTag("pin-menu-${book.id.value}")) {
-                LineIcon("Действия книги")
-            }
-            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-                DropdownMenuItem(
-                    text = { Text(if (pinned) "Открепить книгу" else "Закрепить книгу") },
-                    onClick = {
-                        expanded = false
-                        onTogglePin()
-                    },
-                )
-            }
+    Box(modifier) {
+        // The bottom padding reserves a gap for the menu while the button keeps its own touch target.
+        JournalIconButton("Действия книги «${book.title}»", { expanded = true },
+            Modifier.padding(bottom = Space.xs).testTag("pin-menu-${book.id.value}")) {
+            LineIcon("Действия книги")
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            DropdownMenuItem(
+                text = { Text(if (pinned) "Открепить книгу" else "Закрепить книгу") },
+                onClick = {
+                    expanded = false
+                    onTogglePin()
+                },
+            )
         }
     }
 }
