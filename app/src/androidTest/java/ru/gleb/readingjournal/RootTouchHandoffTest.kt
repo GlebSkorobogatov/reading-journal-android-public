@@ -33,6 +33,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import kotlin.time.Duration.Companion.minutes
 import ru.gleb.readingjournal.app.JournalApp
 import ru.gleb.readingjournal.app.ShellViewModel
 import ru.gleb.readingjournal.demo.DemoAction
@@ -41,7 +42,10 @@ import ru.gleb.readingjournal.demo.ReadingDemoViewModel
 
 class RootTouchHandoffTest {
     private val motion = TestMotion()
-    @get:Rule val rule = createAndroidComposeRule<ComponentActivity>(ComposeUiTestConfig(effectContext = motion))
+    @get:Rule val rule = createAndroidComposeRule<ComponentActivity>(
+        // Each direction covers seven contacts on the software API 26 emulator.
+        ComposeUiTestConfig(effectContext = motion, testTimeout = 8.minutes),
+    )
 
     private lateinit var activity: ComponentActivity
     private lateinit var root: SemanticsNode
@@ -320,6 +324,7 @@ class RootTouchHandoffTest {
                 assertTrue("$label, first vertical response is sampled before horizontal settlement",
                     afterFirst.unfinished > 1f)
             }
+            Log.i("RootTouchHandoff", "$label held MOVE scroll=${touched.scroll}→${afterFirst.scroll}→${afterSecond.scroll}")
             afterSecond
         } finally {
             onUi { send(MotionEvent.ACTION_UP, second, after = 350) }
