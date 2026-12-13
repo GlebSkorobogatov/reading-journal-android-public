@@ -92,7 +92,7 @@ class BookTouchHandoffTest {
         onUi { send(MotionEvent.ACTION_UP, stroke, after = 8) }
         advance(32)
         onUi {
-            assertTrue("The tab tap must catch an unfinished swipe", unfinishedWidth() > 1f)
+            assertTrue("The tab tap must catch an unfinished swipe", unfinishedWidth(READING, STATISTICS) > 1f)
             physicalTap(READING)
         }
         advance(16)
@@ -144,7 +144,7 @@ class BookTouchHandoffTest {
 
         fun release() {
             eventAtRelease = eventTime + 8
-            fractionAtRelease = unfinishedWidth()
+            fractionAtRelease = unfinishedWidth(trial.from, trial.to)
             indicatorAtRelease = bounds("book-tab-indicator").center.x
             realAtRelease = send(releaseAction, stroke, after = 8)
         }
@@ -154,7 +154,7 @@ class BookTouchHandoffTest {
             val targetX = if (towardRight != trial.cancel) .76f else .24f
             val point = Offset(region.left + region.width * targetX, region.center.y)
             return Contact(point, visual(expected), scroll(if (trial.cancel) trial.to else trial.from),
-                unfinishedWidth(), visiblePage(expected)?.contains(point) == true)
+                unfinishedWidth(trial.from, trial.to), visiblePage(expected)?.contains(point) == true)
         }
 
         fun nextDown(contact: Contact): Contact {
@@ -207,7 +207,8 @@ class BookTouchHandoffTest {
         rule.waitForIdle()
         val afterFirst = onUi {
             if (trial.gap == 0L) {
-                assertTrue("The first vertical response is sampled before the pager finishes", unfinishedWidth() > 1f)
+                assertTrue("The first vertical response is sampled before the pager finishes",
+                    unfinishedWidth(trial.from, trial.to) > 1f)
             }
             visual(expected)
         }
@@ -320,11 +321,14 @@ class BookTouchHandoffTest {
         assertEquals("The selected tab fills the viewport", bounds("book-pager").width, page.width, 1f)
     }
 
-    private fun unfinishedWidth(): Float = bounds("book-pager").width -
-        BookTab.entries.maxOf { visiblePage(it)?.width ?: 0f }
+    // A precomposed third tab can report viewport-sized bounds before it has been placed.
+    // Only the two pages taking part in this swipe define its remaining horizontal distance.
+    private fun unfinishedWidth(from: BookTab, to: BookTab): Float = bounds("book-pager").width -
+        maxOf(visiblePage(from)?.width ?: 0f, visiblePage(to)?.width ?: 0f)
 
     private fun visiblePage(tab: BookTab): Rect? {
         val node = find(content(tab)) ?: return null
+        if (!node.layoutInfo.isPlaced) return null
         val page = Rect(node.positionInRoot, Size(node.size.width.toFloat(), node.size.height.toFloat()))
         val visible = page.intersect(bounds("book-pager"))
         return visible.takeIf { it.width > 0f && it.height > 0f }
