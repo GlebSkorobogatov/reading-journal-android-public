@@ -1,5 +1,8 @@
 package ru.gleb.readingjournal.ui.library
 
+import ru.gleb.readingjournal.ui.forms.DemoEdition
+import ru.gleb.readingjournal.ui.forms.libraryEntries
+import ru.gleb.readingjournal.ui.forms.withEdition
 import android.app.Application
 import android.os.Bundle
 import androidx.core.content.edit
@@ -21,6 +24,7 @@ internal sealed interface LibraryAction {
     data class SortBy(val key: LibrarySortKey) : LibraryAction
     data class Direction(val direction: SortDirection) : LibraryAction
     data class Move(val from: BookId, val to: BookId) : LibraryAction
+    data object DismissRangeOffer : LibraryAction
     data object ToggleWithoutTags : LibraryAction
     data object ResetTags : LibraryAction
     data object ResetAll : LibraryAction
@@ -74,6 +78,10 @@ internal class LibraryViewModel(application: Application, saved: SavedStateHandl
         }
     }
 
+    fun applyEdition(edition: DemoEdition) {
+        mutable.value = mutable.value.withEdition(edition)
+    }
+
     fun onAction(action: LibraryAction) {
         val before = mutable.value
         val after = when (action) {
@@ -81,7 +89,7 @@ internal class LibraryViewModel(application: Application, saved: SavedStateHandl
             is LibraryAction.Status -> before.copy(filters = before.filters.copy(status = action.value))
             is LibraryAction.Layout -> before.copy(layout = action.value)
             is LibraryAction.Scenario -> before.copy(
-                scenario = action.value, books = LibraryFixtures.books(action.value),
+                scenario = action.value, books = before.editions.libraryEntries(LibraryFixtures.books(action.value)),
                 filters = LibraryFilters(), undoOrder = null, menu = null,
             )
             is LibraryAction.SearchTags -> before.withTags { it.copy(query = action.text) }
@@ -89,6 +97,7 @@ internal class LibraryViewModel(application: Application, saved: SavedStateHandl
             is LibraryAction.MatchTags -> before.withTags {
                 if (it.draft.withoutTags) it else it.copy(draft = it.draft.copy(match = action.match))
             }
+            LibraryAction.DismissRangeOffer -> before.copy(rangeOffer = null)
             LibraryAction.ToggleWithoutTags -> before.withTags { it.copy(draft = it.draft.toggleWithoutTags()) }
             LibraryAction.ResetTags -> before.withTags {
                 it.copy(draft = it.draft.copy(ids = emptySet(), withoutTags = false))
@@ -117,7 +126,8 @@ internal class LibraryViewModel(application: Application, saved: SavedStateHandl
                 putString("sort", after.sort.key.name)
                 putString("direction", after.sort.direction.name)
                 if (before.manualOrder != after.manualOrder) {
-                    putString("manual_order", after.manualOrder.joinToString(",") { it.value })
+                    putString("manual_order", after.manualOrder
+                        .filterNot { after.editions[it]?.createdHere == true }.joinToString(",") { it.value })
                 }
             }
         }

@@ -1,5 +1,6 @@
 package ru.gleb.readingjournal.ui.library
 
+import ru.gleb.readingjournal.ui.forms.DemoEdition
 import java.text.Collator
 import java.time.LocalDate
 import java.util.Locale
@@ -56,7 +57,7 @@ internal data class LibraryBook(
     val lastRead: LocalDate?,
     val pages: Int,
     val reached: Int,
-    val confirmedPages: Int,
+    val confirmedPages: Int?,
     val tagIds: Set<String> = emptySet(),
     val cycles: List<DemoCycle> = emptyList(),
     val cover: Int? = null,
@@ -83,6 +84,8 @@ internal data class LibraryState(
     val menu: LibraryMenu? = null,
     val scrollReset: Int = 0,
     val searchReset: Int = 0,
+    val editions: Map<BookId, DemoEdition> = emptyMap(),
+    val rangeOffer: BookId? = null,
 ) {
     val canReorder: Boolean get() = sort.key == LibrarySortKey.MANUAL && !filters.active
     val visibleBooks: List<LibraryBook> = sortBooks(filterBooks(books, filters), sort, manualOrder)

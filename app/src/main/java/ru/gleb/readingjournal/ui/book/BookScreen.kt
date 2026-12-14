@@ -177,8 +177,11 @@ private fun BookTabContent(tab: BookTab, book: BookDetails, list: LazyListState,
                 if (book.history.isEmpty()) item("empty") { JournalEmpty("Записей чтения пока нет", "Демонстрационная вкладка") }
                 else {
                     item("reading-heading") { TabHeading("Демонстрационная история") }
+                    if (book.confirmed.value == null) item("history-explanation") {
+                        Text(book.confirmed.explanation.orEmpty(), style = JournalType.secondary)
+                    }
                     items(book.history, key = { it.date.toEpochDay() }) { entry ->
-                        BookHistoryCard(entry)
+                        BookHistoryCard(entry, showContribution = book.confirmed.value != null)
                     }
                 }
             }
@@ -214,7 +217,7 @@ private fun TabHeading(text: String) {
 }
 
 @Composable
-internal fun BookHistoryCard(entry: BookReadingSample) {
+internal fun BookHistoryCard(entry: BookReadingSample, showContribution: Boolean = true) {
     val colors = LocalJournalColors.current
     val count = "+${formatCount(entry.pageCount)}"
     val pages = "Страницы ${entry.range.first}–${entry.range.last}"
@@ -233,7 +236,9 @@ internal fun BookHistoryCard(entry: BookReadingSample) {
                     contentDescription = "Подтверждено ${formatCount(entry.pageCount)} $unit"
                 }, style = countStyle, color = colors.accent)
             }
-            if (countWidth <= maxWidth * .45f) {
+            if (!showContribution) {
+                rangeLabel(Modifier)
+            } else if (countWidth <= maxWidth * .45f) {
                 Row(horizontalArrangement = Arrangement.spacedBy(Space.md), verticalAlignment = Alignment.CenterVertically) {
                     rangeLabel(Modifier.weight(1f))
                     confirmation(Modifier)

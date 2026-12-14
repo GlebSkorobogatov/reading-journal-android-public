@@ -1,5 +1,7 @@
 package ru.gleb.readingjournal.app
 
+import androidx.compose.foundation.background
+import ru.gleb.readingjournal.ui.forms.*
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -90,7 +92,10 @@ fun JournalApp(model: ShellViewModel = viewModel(), demo: ReadingDemoViewModel =
                 navigationBarStyle = if (dark) SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
                     else SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT))
         }
-        JournalShell(state, model::selectTheme, overview, demo::onAction, library, libraryModel::onAction, model, nav)
+        JournalShell(state, model::selectTheme, overview, demo::onAction, library, libraryModel::onAction, model, nav) { edition ->
+            libraryModel.applyEdition(edition)
+            demo.showEditions(libraryModel.state.value.editions)
+        }
     }
 }
 @Composable
@@ -103,7 +108,10 @@ private fun JournalShell(
     onLibraryAction: (LibraryAction) -> Unit,
     shell: ShellViewModel,
     nav: NavHostController,
+    onApply: (DemoEdition) -> Unit,
 ) {
+    val notices = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
     Surface(Modifier.fillMaxSize().testTag("theme-${LocalJournalDark.current}"), color = LocalJournalColors.current.background) {
         NavHost(nav, RootRoute, Modifier.fillMaxSize()
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)).clipToBounds(),
@@ -145,10 +153,25 @@ private fun JournalShell(
                     FuturePage("Экран в разработке", context)
                 }
             } }
-            bookDestinations(nav) { bookId -> findBookDetails(bookId, library.value.books, overview.value.reading.books) }
-            composable("AddBook") {
-                ShellPage("Добавить книгу", onAction = { nav.popBackStack() }) {
-                    FuturePage("Форма добавления · UI-05")
+            fun find(id: BookId) = findEdition(id, library.value, overview.value.reading.books)
+            bookDestinations(nav, ::find)
+            formDestinations(nav, ::find, nextId = {
+                BookId("demo-${library.value.editions.values.count { it.createdHere } + 1}")
+            }) { edition, adding ->
+                onApply(edition)
+                // A modal sheet owns its own feedback. Keep all other notices inside
+                // the existing Compose window, including on Android 8.
+                notices.currentSnackbarData?.dismiss()
+                if (!adding || edition.draft.initial.toInt() == 0) {
+                    val message = if (adding) DemoBookAdded else "Изменения применены в демоверсии"
+                    scope.launch { notices.showSnackbar(message) }
+                }
+            }
+            composable("PreviousPages/{bookId}", arguments = listOf(navArgument("bookId") { type = NavType.StringType })) { page ->
+                val edition = page.arguments?.getString("bookId")?.let(::BookId)?.let(::find)
+                if (edition == null) UnavailableBook(nav, page)
+                else ShellPage("Указать страницы", onAction = { nav.popBackStack() }) {
+                    FuturePage("Диапазон чтения · UI-08", edition.draft.title)
                 }
             }
             composable("ManageTags") {
@@ -170,12 +193,28 @@ private fun JournalShell(
                 }
             }
         }
+        Box(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = Space.lg)
+            .padding(bottom = Metric.navigation + Space.lg), contentAlignment = Alignment.BottomCenter) {
+            SnackbarHost(notices) { notice ->
+                val colors = LocalJournalColors.current
+                Text(notice.visuals.message, Modifier.background(colors.textPrimary, JournalShape.control)
+                    .padding(Space.md), style = JournalType.secondary, color = colors.background)
+            }
+        }
+        library.value.rangeOffer?.let { id ->
+            val dismiss = { onLibraryAction(LibraryAction.DismissRangeOffer) }
+            PreviouslyReadSheet(onRange = {
+                dismiss()
+                nav.navigate("PreviousPages/${Uri.encode(id.value)}") { launchSingleTop = true }
+            }, onDismiss = dismiss)
+        }
     }
 }
 
 internal sealed interface BookDestination { val bookId: BookId }
 internal data class BookReading(override val bookId: BookId) : BookDestination
 internal data class BookStatistics(override val bookId: BookId) : BookDestination
+internal data class EditBook(override val bookId: BookId) : BookDestination
 internal data class BookInformation(override val bookId: BookId) : BookDestination
 
 private const val BookReadingPath = "Book"
@@ -187,6 +226,7 @@ internal fun NavHostController.openBook(destination: BookDestination) {
         is BookReading -> BookReadingPath
         is BookStatistics -> BookStatisticsPath
         is BookInformation -> BookInformationPath
+        is EditBook -> EditBookPath
     }
     val id = destination.bookId.value
     val current = currentBackStackEntry
@@ -197,12 +237,12 @@ internal fun NavHostController.openBook(destination: BookDestination) {
     navigate("$route/${Uri.encode(id)}")
 }
 
-private fun NavGraphBuilder.bookDestinations(nav: NavHostController, findBook: (BookId) -> BookDetails?) {
+private fun NavGraphBuilder.bookDestinations(nav: NavHostController, findBook: (BookId) -> DemoEdition?) {
     val arguments = listOf(navArgument("bookId") { type = NavType.StringType })
     for ((route, tab) in listOf(BookReadingPath to BookTab.READING, BookStatisticsPath to BookTab.STATISTICS)) {
         composable("$route/{bookId}", arguments = arguments) { page ->
             val id = page.arguments?.getString("bookId")?.let(::BookId)
-            val book = id?.let(findBook)
+            val book = id?.let(findBook)?.details
             if (book != null) {
                 BookScreen(book, tab, onBack = { nav.popBackStack() },
                     onInformation = { nav.openBook(BookInformation(book.id)) })
@@ -214,9 +254,8 @@ private fun NavGraphBuilder.bookDestinations(nav: NavHostController, findBook: (
     composable("$BookInformationPath/{bookId}", arguments = arguments) { page ->
         val book = page.arguments?.getString("bookId")?.let(::BookId)?.let(findBook)
         if (book != null) {
-            ShellPage("Информация о книге", onAction = { nav.popBackStack() }) {
-                FuturePage(book.title, "${book.author}\nСведения и редактирование · UI-05")
-            }
+            BookInformationScreen(book.id, book.draft, book.tags, book.added,
+                onBack = { nav.popBackStack() }, onEdit = { nav.openBook(EditBook(book.id)) })
         } else {
             UnavailableBook(nav, page)
         }
@@ -224,7 +263,7 @@ private fun NavGraphBuilder.bookDestinations(nav: NavHostController, findBook: (
 }
 
 @Composable
-private fun UnavailableBook(nav: NavHostController, page: NavBackStackEntry) {
+internal fun UnavailableBook(nav: NavHostController, page: NavBackStackEntry) {
     LaunchedEffect(page) { if (nav.currentBackStackEntry == page) nav.popBackStack() }
 }
 
@@ -453,7 +492,7 @@ private fun RootPager(
                     RootTab.LIBRARY -> LibraryScreen(
                         library.value, libraryScroll, onLibraryAction,
                         onOpenBook = { id -> nav.openBook(BookReading(id)) },
-                        onAdd = { nav.navigate("AddBook") { launchSingleTop = true } },
+                        onAdd = { nav.navigate(AddBookPath) { launchSingleTop = true } },
                         onManageTags = { nav.navigate("ManageTags") { launchSingleTop = true } },
                     )
                 }
