@@ -4,6 +4,8 @@
 
 **Статус:** REV-02 **ACCEPTED / MERGED**. UI-02 принят владельцем 27 ноября 2026 г. (сборка `63fea51ff8f5f8e32ba3b1dfc1fca0165ccca57e`, A55 14/14 PASS) и объединён через [PR №7](https://github.com/GlebSkorobogatov/reading-journal-android-public/pull/7), main `56341fbcb97f932b7c53e7e6982b9934453fb19a`. UI-02.1 **ACCEPTED / MERGED**, база UI-03 `5812d6897ed828a2f484b5068111c9669ed856a9`. UI-03 **ACCEPTED / MERGED** через [PR №9](https://github.com/GlebSkorobogatov/reading-journal-android-public/pull/9). Galaxy A55 9/9, Full CI 295/295 и Quick CI на main `fc2c5c94894234d4dd02f1dedcb08e0c4870e058` — PASS.
 
+**UI-04 и REV-03 — ACCEPTED / MERGED** через [PR №10](https://github.com/GlebSkorobogatov/reading-journal-android-public/pull/10). База UI-05 `921a7e5dbee38cb5257202f46496ca73e5f91d2f`. [Quick CI на main](https://github.com/GlebSkorobogatov/reading-journal-android-public/actions/runs/49104730012) — PASS. Состояние и маршруты UI-05 описаны в [ADR-17](docs/decisions/adr/ADR-17-book-forms.md). Изменения демоверсии действуют только в памяти.
+
 ## 0. Применение
 
 Требования — PRD, REV-01 и REV-02; точные визуальные токены — UI_DESIGN_SPEC. Архитектура определяет техническое обеспечение утверждённых правил, не вводит новые продуктовые решения. Историческая измерительная архитектура явно отменена, исходные решения сохранены в v2.04/ADR-04 и Git принятой базы.

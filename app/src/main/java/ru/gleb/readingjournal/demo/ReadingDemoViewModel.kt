@@ -1,5 +1,7 @@
 package ru.gleb.readingjournal.demo
 
+import ru.gleb.readingjournal.ui.forms.DemoEdition
+import ru.gleb.readingjournal.ui.forms.readingEntries
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -26,8 +28,14 @@ class ReadingDemoViewModel(private val saved: SavedStateHandle) : ViewModel() {
     private var fixture = ReadingDemoFixtures.create(scenario)
     private var pins = saved.get<ArrayList<String>>("pins")?.map(::BookId) ?: fixture.pins
     private var period = Period.entries.find { it.name == saved.get<String>("period") } ?: Period.WEEK
+    private var editions = emptyMap<BookId, DemoEdition>()
     private val mutableState = MutableStateFlow(project())
     val state = mutableState.asStateFlow()
+
+    internal fun showEditions(changes: Map<BookId, DemoEdition>) {
+        editions = changes
+        mutableState.value = project()
+    }
 
     fun onAction(action: DemoAction) {
         when (action) {
@@ -50,13 +58,13 @@ class ReadingDemoViewModel(private val saved: SavedStateHandle) : ViewModel() {
             }
             is DemoAction.StepPeriod -> period = period.step(action.direction) ?: return
         }
-        saved["pins"] = ArrayList(pins.map { it.value })
+        saved["pins"] = ArrayList(pins.filterNot { editions[it]?.createdHere == true }.map { it.value })
         saved["period"] = period.name
         mutableState.value = project()
     }
 
     private fun project(): ReadingDemoUi = ReadingDemoUi(
-        scenario, CurrentlyReadingUi(orderActiveBooks(fixture.books, pins), pins),
+        scenario, CurrentlyReadingUi(orderActiveBooks(editions.readingEntries(fixture.books), pins), pins),
         StatisticsUi(fixture.xp, fixture.streak, period, fixture.snapshots.getValue(period))
     )
 }

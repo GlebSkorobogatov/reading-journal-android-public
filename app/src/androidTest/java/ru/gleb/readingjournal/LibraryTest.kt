@@ -423,12 +423,20 @@ class LibraryTest {
         rule.onNode(hasContentDescription("Статистика") and hasClickAction()).assertIsSelected()
     }
 
-    @Test fun bookAddAndManageTagsUseStubsAndReturnToAppliedContext() {
+    @Test fun bookAddAndManageTagsReturnToAppliedContext() {
         open()
+        rule.onNodeWithTag("library-search").performTouchInput { click() }
+        waitForIme(true)
         query("атлас")
+        waitForIme(false)
         control("Добавить книгу").performClick()
-        rule.onNodeWithText("Форма добавления · UI-05").assertIsDisplayed()
+        rule.onNodeWithTag("book-form").assertIsDisplayed()
+        waitForIme(false)
+        rule.onNodeWithTag("form-title").assertIsDisplayed().assert(hasSetTextAction()).assertIsNotFocused()
+        rule.onNodeWithTag("form-save").assertTextEquals("Добавить книгу").assertIsEnabled()
         back()
+        rule.waitUntilExactlyOneExists(hasTestTag("library-count"), 10_000)
+        rule.onNodeWithTag("book-form").assertDoesNotExist()
         assertEquals("1 из 24 книг", count())
         control("Теги").performClick()
         choose("Природа")
@@ -450,7 +458,9 @@ class LibraryTest {
         rule.onNodeWithText("Библиотека пуста").assertIsDisplayed()
         rule.onNodeWithText("Книги не найдены").assertDoesNotExist()
         rule.onNodeWithText("Добавить книгу").performClick()
-        rule.onNodeWithText("Форма добавления · UI-05").assertIsDisplayed()
+        rule.onNodeWithTag("book-form").assertIsDisplayed()
+        rule.onNodeWithTag("form-title").assertIsDisplayed().assert(hasSetTextAction())
+        rule.onNodeWithTag("form-save").assertTextEquals("Добавить книгу").assertIsEnabled()
         back()
         fixture("Библиотека · одна книга")
         assertEquals("1 книга", count())

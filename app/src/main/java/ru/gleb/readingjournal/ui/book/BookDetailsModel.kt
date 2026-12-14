@@ -12,6 +12,7 @@ internal enum class BookTab(val label: String) {
     READING("Чтение"), STATISTICS("Статистика"), NOTES("Записи");
 }
 
+/** pageCount is the interval length. Its contribution is unknown after demo corrections. */
 internal data class BookReadingSample(val date: LocalDate, val range: IntRange, val pageCount: Int)
 
 internal data class BookExcerpt(val id: String, val kind: String, val text: String)
@@ -36,7 +37,8 @@ internal fun findBookDetails(
 ): BookDetails? {
     library.firstOrNull { it.id == id }?.let { book ->
         return demoDetails(id, book.title, book.author, book.status, book.cover,
-            ReachedProgress(book.reached, book.pages), QuantityUi(book.confirmedPages), book.lastRead)
+            ReachedProgress(book.reached, book.pages), book.confirmedPages?.let { QuantityUi(it) }
+                ?: QuantityUi(null, "Пересчёт подтверждений недоступен в демонстрации"), book.lastRead)
     }
     return reading.firstOrNull { it.id == id }?.let { book ->
         demoDetails(id, book.title, book.author, book.status, book.cover,

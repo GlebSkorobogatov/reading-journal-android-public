@@ -16,7 +16,9 @@
 
 **UI-03 — ACCEPTED / MERGED.** Galaxy A55 9/9 и Full CI 295/295 PASS, main `fc2c5c94894234d4dd02f1dedcb08e0c4870e058`. Демонстрационная библиотека. Использует локальные синтетические книги. В debug-сборке набор можно сменить через «Настройки → Наборы демонстрации». Сортировка, представление и порядок синтетических книг запоминаются локально. [Решения](docs/decisions/UI-03-library.md) · [Отчёт и сценарий Galaxy A55](docs/acceptance/UI-03.md).
 
-**UI-04 — демонстрационная карточка книги, приёмка отдельно.** Открывается из «Читаю сейчас» и библиотеки. Вкладки «Чтение», «Статистика», «Записи» используют демонстрационные данные. Рубеж в шапке, подтверждённые страницы и техническая опора имеют разные назначения. [Решения UI-04](docs/decisions/UI-04-book-details.md) · [REV-03](docs/decisions/REV-03-book-progress.md) · [Чек-лист Galaxy A55](docs/acceptance/UI-04.md)
+**UI-04 и REV-03 — ACCEPTED / MERGED** через [PR №10](https://github.com/GlebSkorobogatov/reading-journal-android-public/pull/10). База UI-05 `921a7e5dbee38cb5257202f46496ca73e5f91d2f`. [Quick CI на main](https://github.com/GlebSkorobogatov/reading-journal-android-public/actions/runs/49104730012) — PASS. Открывается из «Читаю сейчас» и библиотеки. Вкладки «Чтение», «Статистика», «Записи» используют демонстрационные данные. Рубеж в шапке, подтверждённые страницы и техническая опора имеют разные назначения. [Решения UI-04](docs/decisions/UI-04-book-details.md) · [REV-03](docs/decisions/REV-03-book-progress.md) · [Чек-лист Galaxy A55](docs/acceptance/UI-04.md)
+
+**UI-05 — формы и информация о книге, ожидает приёмки.** В библиотеке откройте «Добавить книгу» либо перейдите из карточки через информацию к карандашу. Для мастера уменьшите объём «Атласа» Миры Севриной с 500 до 400. Данные и изменения синтетические и существуют в памяти. [UI05-D01–D25](docs/decisions/UI-05-book-forms.md) · [ADR-17](docs/decisions/adr/ADR-17-book-forms.md) · [Проверки и чек-лист Galaxy A55](docs/acceptance/UI-05.md)
 
 ## Документация и границы
 
@@ -30,7 +32,7 @@
 
 ```sh
 ./gradlew :app:assembleDebug :app:lintDebug :app:testDebugUnitTest :app:assembleDebugAndroidTest
-python3 .github/scripts/verify_test_results.py app/build/test-results/testDebugUnitTest --minimum 61
+python3 .github/scripts/verify_test_results.py app/build/test-results/testDebugUnitTest --minimum 84
 python3 .github/scripts/verify_docs.py
 python3 -m unittest discover -s .github/scripts -p 'test_*.py' -v
 git diff --check
@@ -40,13 +42,13 @@ git diff --check
 
 ```sh
 ./gradlew :app:connectedDebugAndroidTest -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true
-python3 .github/scripts/verify_test_results.py app/build/outputs/androidTest-results/connected/debug --minimum 110
+python3 .github/scripts/verify_test_results.py app/build/outputs/androidTest-results/connected/debug --minimum 138
 ```
 
-Файл debug APK — `app/build/outputs/apk/debug/app-debug.apk`. applicationId `ru.gleb.readingjournal`, versionName **0.4.4-book-details**, versionCode **14**. История принятых сборок хранится в отчётах этапов. Для Windows использовать `gradlew.bat` и Python 3.12+. Debug-сборка предназначена для проверки демонстрации.
+Файл debug APK — `app/build/outputs/apk/debug/app-debug.apk`. applicationId `ru.gleb.readingjournal`, versionName **0.5.0-book-forms**, versionCode **15**. История принятых сборок хранится в отчётах этапов. Для Windows использовать `gradlew.bat` и Python 3.12+. Debug-сборка предназначена для проверки демонстрации.
 
 ## CI и приёмка
 
-[Правила CI](docs/CI.md) описывают Quick, Full Android, API 26/35/36, XML validator и Full acceptance. Сохранены обязательные минимумы 3 JVM и 10 Compose на API. Порог локальной проверки UI-02 — 8 JVM и 17 Compose на API. Полный suite запускается без фильтров. [SHA256SUMS.txt](docs/SHA256SUMS.txt) соответствует этой редакции документов.
+[Правила CI](docs/CI.md) описывают Quick, Full Android, API 26/35/36, XML validator и Full acceptance. Минимумы UI-05 — 84 JVM и 138 Compose на каждом API. Полный suite запускается без фильтров. [SHA256SUMS.txt](docs/SHA256SUMS.txt) соответствует этой редакции документов.
 
-Ручная приёмка UI-02 выполняется владельцем на Samsung Galaxy A55. Исторические результаты сохранены в отчётах [UI-01](docs/acceptance/UI-01.md), [A55](docs/acceptance/UI-01-GALAXY-A55.md) и [REV-01](docs/acceptance/REV-01.md).
+Ручная приёмка UI-05 выполняется владельцем на Samsung Galaxy A55. Исторические результаты сохранены в отчётах [UI-01](docs/acceptance/UI-01.md), [A55](docs/acceptance/UI-01-GALAXY-A55.md) и [REV-01](docs/acceptance/REV-01.md).

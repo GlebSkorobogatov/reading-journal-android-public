@@ -6,6 +6,8 @@
 
 **Статус:** REV-02 **ACCEPTED / MERGED**. UI-02 принят владельцем 27 ноября 2026 г. (сборка `63fea51ff8f5f8e32ba3b1dfc1fca0165ccca57e`, A55 14/14 PASS) и объединён через [PR №7](https://github.com/GlebSkorobogatov/reading-journal-android-public/pull/7), main `56341fbcb97f932b7c53e7e6982b9934453fb19a`. UI-02.1 **ACCEPTED / MERGED**, база UI-03 `5812d6897ed828a2f484b5068111c9669ed856a9`. UI-03 **ACCEPTED / MERGED** через [PR №9](https://github.com/GlebSkorobogatov/reading-journal-android-public/pull/9). Galaxy A55 9/9, Full CI 295/295 и Quick CI на main `fc2c5c94894234d4dd02f1dedcb08e0c4870e058` — PASS.
 
+**UI-04 и REV-03 — ACCEPTED / MERGED** через [PR №10](https://github.com/GlebSkorobogatov/reading-journal-android-public/pull/10). База UI-05 `921a7e5dbee38cb5257202f46496ca73e5f91d2f`. [Quick CI на main](https://github.com/GlebSkorobogatov/reading-journal-android-public/actions/runs/49104730012) — PASS. Для UI-05 действуют [UI05-D01–D25](docs/decisions/UI-05-book-forms.md). Статус существующей книги в редакторе информационный. Управление циклом относится к UI-07. Сама сборка UI-05 ожидает приёмки.
+
 ## 0. Договор и источники
 
 Принцип: **Читай в своём темпе. Записывай прочитанное, а не измеряй процесс чтения.** Продолжительность и скорость чтения не измеряются; таймер запрещён даже как опция. Календарные даты сохраняются.
@@ -444,7 +446,7 @@
 
 ## 6. Этапы и статус
 
-UI-01 принят, его историческая приёмка сохранена. REV-01 принят и PR №3 объединён; его merge-коммит `1073e501cd6b2e835404ce6bd89f5bbd6685d547` сохранён в истории. Принятый main после FIX-01 — `5ea3f797f42ee1576655871756b7adf33c62c734`. PR №2 e7be6c1 и PR №4 8a5b2e0 открыты, не приняты/не объединены. PR №4 прошёл Quick/Full и имеет READY FOR MANUAL ACCEPTANCE, A55 NOT RUN; он источник компонентов прежней структуры, не эталон REV-02. Последовательность: REV-02 (ACCEPTED / MERGED) → UI-02 принят и объединён через PR №7, main `56341fbcb97f932b7c53e7e6982b9934453fb19a` → UI-02.1 (ACCEPTED / MERGED) → UI-03 (ACCEPTED / MERGED) → UI-04 (реализация разрешена). F-06/F-07 остаются отменёнными.
+UI-01 принят, его историческая приёмка сохранена. REV-01 принят и PR №3 объединён; его merge-коммит `1073e501cd6b2e835404ce6bd89f5bbd6685d547` сохранён в истории. Принятый main после FIX-01 — `5ea3f797f42ee1576655871756b7adf33c62c734`. PR №2 e7be6c1 и PR №4 8a5b2e0 открыты, не приняты/не объединены. PR №4 прошёл Quick/Full и имеет READY FOR MANUAL ACCEPTANCE, A55 NOT RUN; он источник компонентов прежней структуры, не эталон REV-02. Последовательность: REV-02 (ACCEPTED / MERGED) → UI-02 принят и объединён через PR №7, main `56341fbcb97f932b7c53e7e6982b9934453fb19a` → UI-02.1 (ACCEPTED / MERGED) → UI-03 (ACCEPTED / MERGED) → UI-04 и REV-03 (ACCEPTED / MERGED) → UI-05 (реализация разрешена). F-06/F-07 остаются отменёнными.
 
 ## 7. Открытые вопросы и принятие
 

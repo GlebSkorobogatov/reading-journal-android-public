@@ -16,6 +16,7 @@
 | [TEST_PLAN2.1](../TEST_PLAN.md) | 27 сохранённых REV-T и 22 будущих REV2-T, маршруты/AC/NFR/QA/A55, без изменения Kotlin-тестов |
 | [UI03-D01–D33](decisions/UI-03-library.md), [ADR-15](decisions/adr/ADR-15-library-demo-state.md), [UI-03](acceptance/UI-03.md) | Решения, UDF, доказательства и ручная приёмка библиотеки |
 | [REV-03](decisions/REV-03-book-progress.md), [UI04-D01–D30](decisions/UI-04-book-details.md), [ADR-16](decisions/adr/ADR-16-book-visit.md), [UI-04](acceptance/UI-04.md) | Рубеж и опора, каркас книги, демонстрационные наборы и приёмка |
+| [UI05-D01–D25](decisions/UI-05-book-forms.md), [ADR-17](decisions/adr/ADR-17-book-forms.md), [UI-05](acceptance/UI-05.md) | Формы и сведения, демонстрационный мастер и чек-лист A55 |
 | [Реестр решений](decisions/DECISION_REGISTER.md), [У1–У8](decisions/APPROVED_SIMPLIFICATIONS.md) | Приоритет/происхождение, замена только представления |
 | [Аудит](audit/PRODUCT_AUDIT.md), [каталог А3](audit/Читательский_дневник_каталог_достижений_А3_утверждён.md) | Сохранённые инварианты и анализ дублирования/технических деталей; пороги/награды прежние |
 | [ADR index](decisions/adr/README.md), [дизайн](design/README.md) | Сохранённые принципы/история UI-01 и границы REV-02 |

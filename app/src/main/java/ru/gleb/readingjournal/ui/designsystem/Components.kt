@@ -2,6 +2,8 @@ package ru.gleb.readingjournal.ui.designsystem
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.window.Dialog
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -91,10 +93,10 @@ fun JournalStatus(status: ReadingStatus) {
 }
 @Composable
 fun JournalChip(label: String, selected: Boolean, onClick: () -> Unit,
-    modifier: Modifier = Modifier, enabled: Boolean = true) {
+    modifier: Modifier = Modifier, enabled: Boolean = true, role: Role = Role.Checkbox) {
     val c = LocalJournalColors.current
     Surface(modifier.defaultMinSize(minHeight = Metric.touch, minWidth = Metric.touch)
-        .selectable(selected, enabled = enabled, role = Role.Checkbox, onClick = onClick),
+        .selectable(selected, enabled = enabled, role = role, onClick = onClick),
         shape = JournalShape.capsule, color = if (selected) c.accentSoft else c.surfaceMuted,
         border = if (selected) BorderStroke(Metric.border, c.accent) else null) {
         Box(Modifier.padding(Space.md), contentAlignment = Alignment.Center) {
@@ -105,10 +107,12 @@ fun JournalChip(label: String, selected: Boolean, onClick: () -> Unit,
 }
 @Composable
 fun JournalField(value: String, onValueChange: (String) -> Unit, label: String,
-    modifier: Modifier = Modifier, errorMessage: String? = null, enabled: Boolean = true) {
+    modifier: Modifier = Modifier, errorMessage: String? = null, enabled: Boolean = true,
+    keyboardOptions: KeyboardOptions = KeyboardOptions.Default, singleLine: Boolean = false) {
     val c = LocalJournalColors.current
     OutlinedTextField(value, onValueChange, modifier.fillMaxWidth()
         .semantics { if (errorMessage != null) error(errorMessage) },
+        keyboardOptions = keyboardOptions, singleLine = singleLine,
         enabled = enabled, label = { Text(label) }, textStyle = JournalType.body,
         isError = errorMessage != null, shape = JournalShape.control,
         supportingText = errorMessage?.let { { Text(it, style = JournalType.secondary) } },
@@ -210,13 +214,32 @@ fun JournalDialog(title: String, text: String, onDismiss: () -> Unit) {
 }
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun JournalSheet(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+fun JournalSheet(onDismiss: () -> Unit, showClose: Boolean = true, content: @Composable ColumnScope.() -> Unit) {
     ModalBottomSheet(onDismissRequest = onDismiss, shape = JournalShape.sheet,
         containerColor = LocalJournalColors.current.surface, tonalElevation = 0.dp) {
         Column(Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState())
             .padding(Space.lg), verticalArrangement = Arrangement.spacedBy(Space.md)) {
             content()
-            JournalButton("Закрыть панель", onDismiss, kind = ButtonKind.TEXT)
+            if (showClose) JournalButton("Закрыть панель", onDismiss, kind = ButtonKind.TEXT)
+        }
+    }
+}
+
+/** Keep both choices reachable even when large text makes the actions taller than the window. */
+@Composable
+fun JournalDialog(
+    title: String, text: String, onDismiss: () -> Unit,
+    confirmLabel: String, onConfirm: () -> Unit, dismissLabel: String,
+) {
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(shape = JournalShape.largeCard, color = LocalJournalColors.current.surface) {
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(Space.lg),
+                verticalArrangement = Arrangement.spacedBy(Space.md)) {
+                Text(title, Modifier.semantics { heading() }, style = JournalType.section)
+                Text(text)
+                JournalButton(dismissLabel, onDismiss, Modifier.fillMaxWidth())
+                JournalButton(confirmLabel, onConfirm, Modifier.fillMaxWidth(), kind = ButtonKind.DANGER)
+            }
         }
     }
 }

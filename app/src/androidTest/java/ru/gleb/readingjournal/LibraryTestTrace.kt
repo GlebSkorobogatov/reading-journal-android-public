@@ -17,9 +17,9 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 
 /** Leaves markers even if the test thread stops returning from Compose or UiAutomation. */
-internal class LibraryTestTrace(private val scenario: String) : Closeable {
+internal class LibraryTestTrace(private val scenario: String, stage: String = "ui03") : Closeable {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
-    private val directory = File(instrumentation.targetContext.filesDir, "screenshots/ui03/${BuildConfig.SOURCE_SHA}")
+    private val directory = File(instrumentation.targetContext.filesDir, "screenshots/$stage/${BuildConfig.SOURCE_SHA}")
     private val traceFile = File(directory, "$scenario.txt")
     private val watchdog = Executors.newSingleThreadScheduledExecutor { task ->
         Thread(task, "ui03-test-watchdog").apply { isDaemon = true }

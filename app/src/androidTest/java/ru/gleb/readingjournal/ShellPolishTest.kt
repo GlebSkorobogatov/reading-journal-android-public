@@ -35,14 +35,21 @@ class ShellPolishTest {
             rule.onNode(hasContentDescription("Библиотека") and hasClickAction()).assertIsSelected()
             screenshot("polish-$theme-library")
 
-            // Book Information and Achievements still use the shared placeholder layout.
             rule.onNode(hasContentDescription("Читаю сейчас") and hasClickAction()).performClick()
             rule.onNodeWithTag("reading-feed").performScrollToNode(hasTestTag("open-atlas"))
             rule.onNodeWithTag("open-atlas").performClick()
             rule.onNodeWithTag("book-details-atlas").assertIsDisplayed()
             rule.onNodeWithTag("book-information").performClick()
             rule.onNodeWithText("Информация о книге").assertIsDisplayed()
-            assertPlaceholderCentered("Book information/$theme")
+            val info = rule.onNodeWithTag("book-info").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            val back = rule.onNodeWithContentDescription("Назад").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            val edit = rule.onNodeWithContentDescription("Редактировать").assertIsDisplayed()
+                .assertHasClickAction().fetchSemanticsNode().boundsInRoot
+            assertEquals("Book actions are vertically aligned in $theme", back.center.y, edit.center.y, 1f)
+            assertTrue("Information starts below the two actions in $theme", info.top >= maxOf(back.bottom, edit.bottom))
+            assertTrue("Back is on the left, edit on the right", back.right < info.center.x && edit.left > info.center.x)
+            rule.onNodeWithTag("info-title").assertTextEquals("Атлас тихих открытий").assertIsDisplayed()
+            rule.onNodeWithTag("info-author").assertTextEquals("Анна Северная").assertIsDisplayed()
             rule.onNodeWithContentDescription("Назад").performClick()
             rule.onNodeWithTag("book-details-atlas").assertIsDisplayed()
             rule.onNodeWithContentDescription("Назад").performClick()

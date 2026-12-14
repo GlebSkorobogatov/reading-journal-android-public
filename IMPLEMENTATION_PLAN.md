@@ -4,6 +4,8 @@
 
 **Статус:** REV-02 **ACCEPTED / MERGED**. UI-02 принят владельцем 27 ноября 2026 г. (сборка `63fea51ff8f5f8e32ba3b1dfc1fca0165ccca57e`, A55 14/14 PASS) и объединён через [PR №7](https://github.com/GlebSkorobogatov/reading-journal-android-public/pull/7), main `56341fbcb97f932b7c53e7e6982b9934453fb19a`. UI-02.1 **ACCEPTED / MERGED**, база UI-03 `5812d6897ed828a2f484b5068111c9669ed856a9`. UI-03 **ACCEPTED / MERGED** через [PR №9](https://github.com/GlebSkorobogatov/reading-journal-android-public/pull/9). Galaxy A55 9/9, Full CI 295/295 и Quick CI на main `fc2c5c94894234d4dd02f1dedcb08e0c4870e058` — PASS.
 
+**UI-04 и REV-03 — ACCEPTED / MERGED** через [PR №10](https://github.com/GlebSkorobogatov/reading-journal-android-public/pull/10). База UI-05 `921a7e5dbee38cb5257202f46496ca73e5f91d2f`. [Quick CI на main](https://github.com/GlebSkorobogatov/reading-journal-android-public/actions/runs/49104730012) — PASS. UI-05 в работе. [UI05-D01–D25](docs/decisions/UI-05-book-forms.md) · [Проверки и чек-лист Galaxy A55](docs/acceptance/UI-05.md).
+
 ## 0. Основание и фактический статус
 
 PRD/REV-01/REV-02 задают продукт; UI_DESIGN_SPEC — неизменные токены. Все существующие gates/ручная A55-приёмка/GitHub и CI policy сохраняются. Этот план — будущие задания, не разрешение их выполнять. Сроки и число задач не являются критерием готовности.
@@ -12,7 +14,7 @@ DOC/REPO/MIGRATION-01/UI-01 пройдены, историческая приё�
 
 ## 1. Последовательность и критерии перехода
 
-Принятый UI-01 → принятый/объединённый REV-01 → REV-02 (ACCEPTED / MERGED) → UI-02 принят и объединён через PR №7 → UI-02.1 (ACCEPTED / MERGED) → UI-03 (ACCEPTED / MERGED) → UI-04 (разрешён владельцем) → остальные UI → UI-READY → отдельно разрешённая F-фаза → FUNCTIONAL-READY → QA → PERSONAL-READY. Ни успех CI, ни молчание владельца не разрешают переход. Отменённые F-06/F-07 не имеют gate и не являются зависимостями.
+Принятый UI-01 → принятый/объединённый REV-01 → REV-02 (ACCEPTED / MERGED) → UI-02 принят и объединён через PR №7 → UI-02.1 (ACCEPTED / MERGED) → UI-03 (ACCEPTED / MERGED) → UI-04 и REV-03 (ACCEPTED / MERGED) → UI-05 (разрешён владельцем) → остальные UI → UI-READY → отдельно разрешённая F-фаза → FUNCTIONAL-READY → QA → PERSONAL-READY. Ни успех CI, ни молчание владельца не разрешают переход. Отменённые F-06/F-07 не имеют gate и не являются зависимостями.
 
 ## 2. Общий контракт каждого задания Codex
 
@@ -41,7 +43,7 @@ DOC/REPO/MIGRATION-01/UI-01 пройдены, историческая приё�
 | UI-02 | Читаю сейчас и компактный обзор Статистики | REV-02 | отдельная приёмка/merge |
 | UI-02.1 | Плавающие островки навигации | UI-02 | отдельная приёмка/merge |
 | UI-03 | Библиотека — только демонстрационный интерфейс | UI-02.1 | отдельная приёмка/merge |
-| UI-04 | Карточка книги: каркас и навигация | UI-03 | отдельная приёмка/merge |
+| UI-04 | Карточка книги и REV-03 | UI-03 | ACCEPTED / MERGED, PR №10 |
 | UI-05 | Формы книги и сведения | UI-04 | отдельная приёмка/merge |
 | UI-06 | Теги и опасное удаление книги | UI-05 | отдельная приёмка/merge |
 | UI-07 | Чтение, циклы и история страниц | UI-06 | отдельная приёмка/merge |
@@ -176,6 +178,8 @@ DOC/REPO/MIGRATION-01/UI-01 пройдены, историческая приё�
 **Готовность и отчёт:** Каркас книги и навигационные состояния приняты. Обязателен отчёт по §2, явная приёмка и согласование следующего задания.
 
 ### UI-05 — Формы книги и сведения
+
+[UI05-D01–D25](docs/decisions/UI-05-book-forms.md) · [ADR-17](docs/decisions/adr/ADR-17-book-forms.md) · [Проверки и чек-лист Galaxy A55](docs/acceptance/UI-05.md)
 
 **Адаптация REV-02:** В формах и сведениях применять ту же первую букву заглушки/Fit настоящей обложки; никаких новых вариантов стиля или онлайн-поиска.
 
