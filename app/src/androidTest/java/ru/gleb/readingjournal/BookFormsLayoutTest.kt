@@ -130,8 +130,7 @@ class BookFormsLayoutTest {
             add()
             trace.shell("settings put system font_scale 2.0")
             awaitDisplay(Configuration.ORIENTATION_PORTRAIT, 2f)
-            tag("form-title").performScrollTo().performTouchInput { click() }
-            waitForIme(true)
+            focusFieldWithIme("form-title")
             tag("form-title").performTextInput("Небо")
             tag("form-title").assertTextContains("Небо")
             verifySaveWithIme(trace, "17-keyboard")
@@ -139,13 +138,21 @@ class BookFormsLayoutTest {
             tag("form-author").assertIsDisplayed().assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Error))
             rule.runOnUiThread { rule.activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE }
             awaitDisplay(Configuration.ORIENTATION_LANDSCAPE, 2f)
-            tag("form-author").performScrollTo().performTouchInput { click() }
-            waitForIme(true)
+            focusFieldWithIme("form-author")
             tag("form-author").performTextInput("Анна")
             verifySaveWithIme(trace, "18-keyboard-landscape")
             waitForIme(false)
             tag("form-pages").assertIsDisplayed().assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Error))
         }
+    }
+
+    private fun focusFieldWithIme(id: String) {
+        val field = tag(id).performScrollTo().assertIsDisplayed()
+        rule.waitUntil("The form window has focus before tapping $id", 20_000) {
+            rule.runOnUiThread { rule.activity.window.decorView.hasWindowFocus() }
+        }
+        field.performTouchInput { click() }.assertIsFocused()
+        waitForIme(true)
     }
 
     private fun verifySaveWithIme(trace: LibraryTestTrace, name: String) {
@@ -182,7 +189,9 @@ class BookFormsLayoutTest {
         rule.onNodeWithText("Указать уже прочитанные страницы?").assertDoesNotExist()
     }
 
-    private fun waitForIme(visible: Boolean) = rule.waitUntil(20_000) { imeVisible() == visible }
+    private fun waitForIme(visible: Boolean) = rule.waitUntil("IME visibility = $visible", 20_000) {
+        imeVisible() == visible
+    }
 
     private fun imeVisible(): Boolean = rule.runOnUiThread {
         ViewCompat.getRootWindowInsets(rule.activity.window.decorView)?.isVisible(WindowInsetsCompat.Type.ime()) == true

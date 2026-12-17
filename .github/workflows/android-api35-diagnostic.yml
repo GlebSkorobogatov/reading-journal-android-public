@@ -1,0 +1,89 @@
+name: Android API 35 diagnostic (F-15)
+on:
+  push:
+    branches:
+      - codex/f-15-api35-diagnostic
+permissions:
+  contents: read
+concurrency:
+  group: f15-api35-diagnostic
+  cancel-in-progress: false
+
+jobs:
+  focused-api-35:
+    if: ${{ github.repository == 'GlebSkorobogatov/reading-journal-android-public' && github.ref == 'refs/heads/codex/f-15-api35-diagnostic' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      DIAGNOSTIC_TESTS: 'ru.gleb.readingjournal.BookFormsTest#duplicateEditionKeepsItsOwnMetadataAndPartialDatesWithoutReadingRecords,ru.gleb.readingjournal.BookFormsTest#conflictWizardChecksEachCorrectionAndCommitsOnlyOnExplicitConfirmation,ru.gleb.readingjournal.NotesFlowTest#manualSaveCopyCancelAndDeleteKeepTheNotesVisit,ru.gleb.readingjournal.BookReadingCyclesTest#changingAnArchivedCyclesYearKeepsTheSameSelectionAndEmptyHistory,ru.gleb.readingjournal.BookScreenTest#physicalTabTapsDuringPagerSettleAndAfterCancelledDragSelectTheLastTab,ru.gleb.readingjournal.BookFormsLayoutTest#saveStaysReachableWithTheRealImeAndLargeText,ru.gleb.readingjournal.LocalLibraryFlowTest#localNotesSearchCopyDiscardAndConfirmedDeletionThroughLauncher,ru.gleb.readingjournal.LocalLibraryFlowTest#localReviewUsesSelectedCycleAndLibraryKeepsLatestRatedCycle,ru.gleb.readingjournal.LocalLibraryFlowTest#archivedMapAndVolumeWizardRequireReviewAndConfirmation'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git diff --check HEAD^ HEAD
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: '17.0.21+9'
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a
+        with:
+          cache-read-only: true
+      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407
+        with:
+          cmdline-tools-version: '16111833'
+          packages: ''
+      - run: android --no-metrics --sdk="$ANDROID_HOME" sdk install platform-tools platforms/android-37.0 build-tools/36.0.0
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          emulator-build: '16863232'
+          api-level: 35
+          arch: x86_64
+          target: default
+          profile: pixel_2
+          disable-animations: false
+          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -camera-back none -no-metrics
+          script: |
+            python3 .github/scripts/run_android_instrumentation.py ./gradlew :app:connectedDebugAndroidTest -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true "-Pandroid.testInstrumentationRunnerArguments.class=$DIAGNOSTIC_TESTS"
+      - name: Verify the exact diagnostic test set
+        if: always()
+        run: |
+          python3 - <<'PY'
+          from collections import Counter
+          from pathlib import Path
+          import os
+          import xml.etree.ElementTree as ET
+          expected = Counter(os.environ["DIAGNOSTIC_TESTS"].split(","))
+          actual = Counter()
+          failed = []
+          for report in sorted(Path("app/build/outputs/androidTest-results/connected/debug").rglob("TEST-*.xml")):
+              for case in ET.parse(report).getroot().iter("testcase"):
+                  name = f"{case.attrib.get('classname')}#{case.attrib.get('name')}"
+                  actual[name] += 1
+                  if any(case.find(tag) is not None for tag in ("failure", "error", "skipped")):
+                      failed.append(name)
+          print("Expected:", sum(expected.values()), "executed:", sum(actual.values()), "failed or skipped:", len(failed))
+          print("Missing:", list((expected - actual).elements()), "Unexpected:", list((actual - expected).elements()))
+          print("Failed or skipped:", failed)
+          if actual != expected or failed:
+              raise SystemExit(1)
+          PY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: f15-api35-diagnostic
+          path: |
+            app/build/reports/androidTests/
+            app/build/outputs/androidTest-results/
+            app/build/emulator-screenshots/
+            app/build/android-diagnostics/
+            app/build/connected-debug.log
+          retention-days: 7
+          if-no-files-found: warn

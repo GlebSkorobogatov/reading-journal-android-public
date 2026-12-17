@@ -5,6 +5,9 @@ import android.app.Instrumentation
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.test.runner.intent.IntentStubberRegistry
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -700,7 +703,17 @@ class LocalLibraryFlowTest {
     private fun openLocalNotes() {
         startLocal()
         add()
-        tag("form-save").performScrollTo().performClick()
+        rule.runOnIdle {
+            val window = rule.activity.window
+            WindowCompat.getInsetsController(window, window.decorView).hide(WindowInsetsCompat.Type.ime())
+        }
+        rule.waitUntil("IME hidden before saving the book", 15_000) {
+            rule.runOnUiThread {
+                ViewCompat.getRootWindowInsets(rule.activity.window.decorView)
+                    ?.isVisible(WindowInsetsCompat.Type.ime()) == false
+            }
+        }
+        tag("form-save").performScrollTo().assertIsDisplayed().assertIsEnabled().performClick()
         await(hasText("Позже"))
         tap("Позже")
         tag("library-scroll").performScrollToNode(hasText("Тихий меридиан"))
@@ -802,8 +815,10 @@ class LocalLibraryFlowTest {
         rate(5, .25f, 9)
         saveNote()
         tag("book-tab-statistics").performClick()
+        tag("book-tab-statistics").assertIsSelected()
         tag("book-content-statistics").performScrollToNode(hasText("Отзыв · Перечитать весной"))
-        rule.onNodeWithText("Оценка · 9 из 10").assertExists()
+        rule.onNode(hasText("Оценка · 9 из 10") and
+            hasAnyAncestor(hasTestTag("book-statistics-cycle-1"))).assertIsDisplayed()
         tag("book-tab-reading").performClick()
         fun action(name: String) {
             inReading("book-cycle-$name").performClick()

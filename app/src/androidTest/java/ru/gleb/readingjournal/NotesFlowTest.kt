@@ -4,6 +4,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import org.junit.Assert.assertEquals
@@ -69,7 +70,25 @@ class NotesFlowTest {
             assertEquals(body, clipboard.primaryClip!!.getItemAt(0).text.toString())
         }
         notes.performScrollToNode(hasTestTag("note-menu-$key"))
-        val before = node("note-menu-$key").getUnclippedBoundsInRoot().top
+        val menu = node("note-menu-$key")
+        val header = node("book-header")
+        fun menuTopOnScreen(): Float {
+            val semantics = menu.assertIsDisplayed().fetchSemanticsNode()
+            return rule.runOnUiThread { semantics.positionOnScreen.y }
+        }
+        fun menuOffsetInFeed() = menu.getUnclippedBoundsInRoot().top - notes.getUnclippedBoundsInRoot().top
+        fun firstVisibleNote() = rule.onAllNodes(SemanticsMatcher("note cards") {
+            it.config.getOrNull(SemanticsProperties.TestTag)?.startsWith("note-card-") == true
+        }).fetchSemanticsNodes()
+            .filter { it.boundsInWindow.height > 0f }
+            .minByOrNull { it.boundsInWindow.top }
+            ?.config?.getOrNull(SemanticsProperties.TestTag)
+
+        // Activity recreation can change the Compose root's origin around the system bars.
+        val beforeTop = menuTopOnScreen()
+        val beforeOffset = menuOffsetInFeed()
+        val beforeHeaderHeight = header.getUnclippedBoundsInRoot().let { it.bottom - it.top }
+        assertEquals("note-card-$key", firstVisibleNote())
         node("note-menu-$key").performClick()
         node("note-edit").performClick()
         assertEditText("note-editor-page", "")
@@ -79,8 +98,11 @@ class NotesFlowTest {
         node("note-editor-back").performClick()
         rule.onAllNodesWithText("Выйти без сохранения").onLast().performClick()
         node("book-tab-notes").assertIsSelected()
-        node("note-text-$key").assertTextContains(body)
-        assertEquals(before.value, node("note-menu-$key").getUnclippedBoundsInRoot().top.value, 2f)
+        node("note-text-$key").assertTextContains(body).assert(hasStateDescription("Текст развёрнут"))
+        assertEquals("First visible note", "note-card-$key", firstVisibleNote())
+        header.assertHeightIsEqualTo(beforeHeaderHeight)
+        assertEquals("Menu offset in notes feed (dp)", beforeOffset.value, menuOffsetInFeed().value, 2f)
+        assertEquals("Menu position on screen (px)", beforeTop, menuTopOnScreen(), 2f * rule.density.density)
         node("note-menu-$key").performClick()
         node("note-edit").performClick()
         node("note-editor-text").performTextReplacement("Сохранённая правка")
