@@ -45,7 +45,12 @@ internal fun BookForm(
     onPreview: (Int) -> Unit,
     onSave: () -> Unit,
     onBack: () -> Unit,
+    tags: List<ru.gleb.readingjournal.ui.library.LibraryTag> = emptyList(),
     stableKey: String = "new-book",
+    today: () -> LocalDate = { LocalDate.now() },
+    pickCover: (() -> Unit)? = null,
+    readOnlyHistory: Boolean = false,
+    coverChoices: List<Pair<Int, String>> = emptyList(),
 ) {
     var extras by rememberSaveable { mutableStateOf(editing && original.hasExtras) }
     var history by rememberSaveable { mutableStateOf(true) }
@@ -73,7 +78,8 @@ internal fun BookForm(
     val lifecycle by owner.lifecycle.currentStateAsState()
     BackHandler(enabled = dirty && lifecycle == Lifecycle.State.RESUMED, onBack = leave)
 
-    val errors = if (attempted) validateDraft(draft, LocalDate.now()) else emptyMap()
+    val storedInitial = original.initial.toIntOrNull().takeIf { editing && readOnlyHistory }
+    val errors = if (attempted) validateDraft(draft, today(), storedInitial) else emptyMap()
     val scroll = rememberScrollState()
     val targets = remember { FormField.entries.associateWith { BringIntoViewRequester() } }
     var invalidSubmit by remember { mutableIntStateOf(0) }
@@ -88,7 +94,9 @@ internal fun BookForm(
     FormPage(if (editing) "Редактировать книгу" else "Добавить книгу", leave,
         Modifier.testTag("book-form").focusRequester(initialFocus).focusTarget(),
         scroll = scroll) {
-        BookCoverEditor(draft, stableKey, onPreview, onRemove = { onChange(draft.copy(cover = null)) })
+        BookCoverEditor(draft, stableKey, onPreview, onRemove = {
+            onChange(draft.copy(cover = null, coverKey = null, selectedCover = null))
+        }, pickCover = pickCover, coverChoices = coverChoices)
         JournalField(draft.title, { onChange(draft.copy(title = it)) }, "Название книги",
             Modifier.testTag("form-title").bringIntoViewRequester(targets.getValue(FormField.TITLE)),
             errorMessage = errors[FormField.TITLE], keyboardOptions = nextField)
@@ -107,22 +115,27 @@ internal fun BookForm(
         }
         if (draft.historical) {
             Disclosure("История прочтения", history, "form-history") { history = !history }
-            if (history) {
+            if (history && readOnlyHistory) {
+                Text("Начало чтения · ${draft.start.label}")
+                Text("Завершение чтения · ${draft.end.label}")
+                Text("Даты можно изменить на вкладке «Чтение» в карточке книги.", style = JournalType.secondary)
+            } else if (history) {
                 Text("Обе даты необязательны. Даты сами по себе не подтверждают прочитанные страницы.",
                     style = JournalType.secondary, color = LocalJournalColors.current.textSecondary)
                 DateEditor("Дата начала чтения", draft.start, { onChange(draft.copy(start = it)) },
-                    errors[FormField.START], "start", Modifier.bringIntoViewRequester(targets.getValue(FormField.START)))
+                    errors[FormField.START], "start", Modifier.bringIntoViewRequester(targets.getValue(FormField.START)), today())
                 DateEditor("Дата завершения чтения", draft.end, { onChange(draft.copy(end = it)) },
-                    errors[FormField.END], "end", Modifier.bringIntoViewRequester(targets.getValue(FormField.END)))
+                    errors[FormField.END], "end", Modifier.bringIntoViewRequester(targets.getValue(FormField.END)), today())
             }
         }
+        TagField(tags, draft.tags) { onChange(draft.copy(tags = it)) }
         Disclosure("Дополнительные сведения", extras, "form-extras") { extras = !extras }
         if (extras) ExtraFields(draft, onChange)
         JournalButton(if (editing) "Сохранить изменения" else "Добавить книгу", {
             focus.clearFocus()
             keyboard?.hide()
             attempted = true
-            val issues = validateDraft(draft, LocalDate.now())
+            val issues = validateDraft(draft, today(), storedInitial)
             if (FormField.START in issues || FormField.END in issues) history = true
             if (issues.isEmpty()) onSave() else invalidSubmit++
         }, Modifier.fillMaxWidth().testTag("form-save"))

@@ -16,27 +16,24 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.dp
-import ru.gleb.readingjournal.R
 import ru.gleb.readingjournal.ui.designsystem.*
 
-internal val coverChoices = listOf(
-    R.drawable.demo_cover_atlas to "Атлас",
-    R.drawable.demo_cover_garden to "Сад",
-)
-
 @Composable
-internal fun BookCoverEditor(draft: BookDraft, stableKey: String, onPreview: (Int) -> Unit, onRemove: () -> Unit) {
+internal fun BookCoverEditor(draft: BookDraft, stableKey: String, onPreview: (Int) -> Unit, onRemove: () -> Unit,
+    pickCover: (() -> Unit)? = null, coverChoices: List<Pair<Int, String>> = emptyList(),
+) {
     var choosing by rememberSaveable { mutableStateOf(false) }
     val focus = LocalFocusManager.current
     val choose = {
         focus.clearFocus()
-        choosing = true
+        if (pickCover != null) pickCover() else choosing = true
     }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Space.lg)) {
         JournalCover(draft.title, draft.author, stableKey, Modifier.width(72.dp).testTag("form-cover"),
-            painter = draft.cover?.let { painterResource(it) })
-        if (draft.cover == null) {
+            painter = draft.selectedCover?.let { androidx.compose.ui.graphics.painter.BitmapPainter(it.preview) }
+                ?: coverPainter(draft.cover, draft.coverKey))
+        if (draft.cover == null && draft.coverKey == null && draft.selectedCover == null) {
             JournalButton("Добавить обложку", choose, Modifier.testTag("cover-add"), kind = ButtonKind.SECONDARY)
         } else {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
@@ -48,9 +45,9 @@ internal fun BookCoverEditor(draft: BookDraft, stableKey: String, onPreview: (In
             CoverMenu(choose, onRemove)
         }
     }
-    if (choosing) {
+    if (choosing && pickCover == null) {
         JournalSheet(onDismiss = { choosing = false }) {
-            Text("Демонстрационные обложки", Modifier.semantics { heading() }, style = JournalType.section)
+            Text("Обложки", Modifier.semantics { heading() }, style = JournalType.section)
             coverChoices.forEachIndexed { index, (id, name) ->
                 Row(Modifier.fillMaxWidth().clip(JournalShape.control).testTag("cover-select-$index")
                     .clickable(role = Role.Button, onClickLabel = "Открыть предпросмотр") {

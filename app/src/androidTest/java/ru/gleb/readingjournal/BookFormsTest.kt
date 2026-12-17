@@ -12,7 +12,7 @@ import androidx.core.view.WindowInsetsCompat
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
-import ru.gleb.readingjournal.app.MainActivity
+import ru.gleb.readingjournal.testing.FixtureActivity
 import ru.gleb.readingjournal.ui.designsystem.Metric
 import ru.gleb.readingjournal.ui.designsystem.ReadingStatus
 import ru.gleb.readingjournal.ui.designsystem.Space
@@ -20,7 +20,8 @@ import ru.gleb.readingjournal.ui.forms.BookFormat
 
 /** Exercise the real child destinations and their parent entries, including the demo write boundary. */
 class BookFormsTest {
-    @get:Rule val rule = createAndroidComposeRule<MainActivity>()
+    init { FixtureActivity.render = { ru.gleb.readingjournal.app.JournalApp() } }
+    @get:Rule val rule = createAndroidComposeRule<FixtureActivity>()
 
     private fun tag(id: String) = rule.onNodeWithTag(id)
     private fun text(label: String) = rule.onNodeWithText(label)

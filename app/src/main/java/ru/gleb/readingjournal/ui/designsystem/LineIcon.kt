@@ -79,6 +79,16 @@ fun LineIcon(name: String) {
                         moveTo(tail, 6f); lineTo(tip, 12f); lineTo(tail, 18f)
                     }, color, style = outline)
                 }
+                "Календарь" -> drawPath(Path().apply {
+                    moveTo(5f, 6f)
+                    lineTo(19f, 6f)
+                    lineTo(19f, 20f)
+                    lineTo(5f, 20f)
+                    close()
+                    moveTo(5f, 10f); lineTo(19f, 10f)
+                    moveTo(8f, 4f); lineTo(8f, 8f)
+                    moveTo(16f, 4f); lineTo(16f, 8f)
+                }, color, style = outline)
                 "Назад" -> drawPath(Path().apply {
                     moveTo(15f, 4f); lineTo(7f, 12f); lineTo(15f, 20f)
                 }, color, style = outline)

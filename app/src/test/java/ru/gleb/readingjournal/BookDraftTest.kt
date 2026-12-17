@@ -12,7 +12,7 @@ class BookDraftTest {
     private val today = LocalDate.of(2026, 12, 14)
     private val valid = BookDraft("Голоса воды", "Ада Мостова", "500", status = ReadingStatus.READING)
     private val books = LibraryFixtures.books(LibraryScenario.MANY)
-    private val library = LibraryState(books = books, manualOrder = books.map { it.id })
+    private val library = FixtureLibrary(books = books, manualOrder = books.map { it.id })
 
     @Test fun initialErrorsInVisualOrderAndNoImplicitSelection() {
         val blank = BookDraft()

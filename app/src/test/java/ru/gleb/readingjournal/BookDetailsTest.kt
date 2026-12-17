@@ -30,16 +30,16 @@ class BookDetailsTest {
         for (fixture in library) {
             val book = book(fixture.id.value)
             assertEquals(fixture.confirmedPages, book.confirmed.value)
-            assertEquals(fixture.confirmedPages, book.history.sumOf { it.pageCount })
+            assertEquals(fixture.confirmedPages, book.history.sumOf { checkNotNull(it.pageCount) })
             val confirmed = book.history.flatMap { it.range }
             assertEquals(confirmed.size, confirmed.toSet().size)
-            assertTrue(confirmed.all { it in 1..fixture.reached })
+            assertTrue(confirmed.all { it in 1..checkNotNull(fixture.reached) })
             assertEquals(book.history.size, book.history.map { it.date }.distinct().size)
         }
         assertEquals(41, book("library-1").confirmed.value)
         assertEquals(180, book("library-1").progress.reached)
         assertEquals(168, book("atlas").confirmed.value)
-        assertEquals(168, book("atlas").history.sumOf { it.pageCount })
+        assertEquals(168, book("atlas").history.sumOf { checkNotNull(it.pageCount) })
     }
 
     @Test fun distinguishesUnknownProgressAndConfirmedZero() {

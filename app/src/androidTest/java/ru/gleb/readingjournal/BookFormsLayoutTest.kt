@@ -20,12 +20,13 @@ import kotlin.math.abs
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
-import ru.gleb.readingjournal.app.MainActivity
-import ru.gleb.readingjournal.app.ShellViewModel
+import ru.gleb.readingjournal.testing.FixtureActivity
+import ru.gleb.readingjournal.app.FixtureShellViewModel
 import ru.gleb.readingjournal.app.ThemeMode
 
 class BookFormsLayoutTest {
-    @get:Rule val rule = createAndroidComposeRule<MainActivity>()
+    init { FixtureActivity.render = { ru.gleb.readingjournal.app.JournalApp() } }
+    @get:Rule val rule = createAndroidComposeRule<FixtureActivity>()
 
     private fun tag(id: String) = rule.onNodeWithTag(id)
     private fun action(label: String) = rule.onNode(hasContentDescription(label) and hasClickAction())
@@ -53,7 +54,7 @@ class BookFormsLayoutTest {
 
     @Test fun rotatedDarkFormKeepsLongMetadataAndUsesAnAccessibleMenuNearWindowEdge() {
         withConfiguration("ui05-dark") { trace ->
-            rule.runOnIdle { ViewModelProvider(rule.activity)[ShellViewModel::class.java].selectTheme(ThemeMode.DARK) }
+            rule.runOnIdle { ViewModelProvider(rule.activity)[FixtureShellViewModel::class.java].selectTheme(ThemeMode.DARK) }
             tag("theme-true").assertExists()
             tag("reading-feed").performScrollToNode(hasTestTag("open-atlas"))
             tag("open-atlas").performClick()
@@ -207,7 +208,7 @@ class BookFormsLayoutTest {
         rule.waitUntil("Laid out window with orientation=$orientation, fontScale=$scale", 30_000) {
             rule.runOnUiThread {
                 val host = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
-                    .filterIsInstance<MainActivity>().singleOrNull() ?: return@runOnUiThread false
+                    .filterIsInstance<FixtureActivity>().singleOrNull() ?: return@runOnUiThread false
                 val configuration = host.resources.configuration
                 val screen = host.window.decorView
                 configuration.orientation == orientation && abs(configuration.fontScale - scale) < .01f &&

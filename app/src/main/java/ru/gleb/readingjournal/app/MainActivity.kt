@@ -10,6 +10,6 @@ class MainActivity : ComponentActivity() {
         // Android supplies a bundle for a restored task. A new task starts at CurrentlyReading.
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        setContent { JournalApp() }
+        setContent { LocalJournalApp() }
     }
 }

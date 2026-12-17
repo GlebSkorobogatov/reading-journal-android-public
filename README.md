@@ -4,6 +4,10 @@
 
 Рабочий публичный репозиторий: [reading-journal-android-public](https://github.com/GlebSkorobogatov/reading-journal-android-public).
 
+**F-15 · локальный кандидат.** Обычный запуск открывает дневник на устройстве. В новой базе нет примеров. Тестовые сценарии запускаются отдельно. Восстановление Markdown полностью заменяет библиотеку и не возвращает обложки. Экспорт проверяет пределы импорта до выбора места сохранения. Файл прежних версий сверх этих пределов может не открыться. [Проверки, ограничения и чек-лист Galaxy A55](docs/acceptance/F-15.md). Ручная приёмка отложена. FUNCTIONAL-READY не подтверждён.
+
+## История этапов
+
 **Проверенное состояние 23 ноября 2026 г.:** UI-01 принят и объединён, [исторический отчёт](docs/acceptance/UI-01.md)/A55 сохранены. REV-01 принят 14 ноября, PR №3 объединён; его merge-коммит `1073e501cd6b2e835404ce6bd89f5bbd6685d547` сохранён в истории. FIX-01 принят владельцем и объединён через PR №6. Принятый main после FIX-01 — `5ea3f797f42ee1576655871756b7adf33c62c734`.
 
 [PR №2](https://github.com/GlebSkorobogatov/reading-journal-android-public/pull/2), codex/ui-02-home-screen, e7be6c1a6ffeeb777715624a6e758d9f2387fed0, открыт/не принят/не объединён. [PR №4](https://github.com/GlebSkorobogatov/reading-journal-android-public/pull/4), codex/ui-02-home-page-based, 8a5b2e0f36fcaf8f5fddd966fe76afb9834179d4, открыт/Ready/не принят/не объединён, Quick 43672349727 и Full 43672521857 PASS; READY FOR MANUAL ACCEPTANCE, A55 NOT RUN. Это источник компонентов прежней структуры, не окончательный эталон. Оба PR/ветки/история/описания/статусы сохраняются без изменения.
@@ -45,7 +49,7 @@ git diff --check
 python3 .github/scripts/verify_test_results.py app/build/outputs/androidTest-results/connected/debug --minimum 138
 ```
 
-Файл debug APK — `app/build/outputs/apk/debug/app-debug.apk`. applicationId `ru.gleb.readingjournal`, versionName **0.5.0-book-forms**, versionCode **15**. История принятых сборок хранится в отчётах этапов. Для Windows использовать `gradlew.bat` и Python 3.12+. Debug-сборка предназначена для проверки демонстрации.
+Файл debug APK — `app/build/outputs/apk/debug/app-debug.apk`. applicationId `ru.gleb.readingjournal`, versionName **0.6.0-functional-integration**, versionCode **16**. История принятых сборок хранится в отчётах этапов. Для Windows использовать `gradlew.bat` и Python 3.12+. Debug и release открывают локальную библиотеку. Инструментальные тесты используют отдельный APK и требуют изолированного профиля без данных.
 
 ## CI и приёмка
 

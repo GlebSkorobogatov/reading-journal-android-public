@@ -8,7 +8,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
+import ru.gleb.readingjournal.ui.designsystem.coverPainter
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -25,6 +25,7 @@ internal fun BookInformationScreen(
     added: LocalDate,
     onBack: () -> Unit,
     onEdit: () -> Unit,
+    onDelete: (() -> Unit)? = null,
 ) {
     FormPage("Информация о книге", onBack, Modifier.testTag("book-info"), onEdit = onEdit) {
         BookSummary(bookId, book)
@@ -49,6 +50,7 @@ internal fun BookInformationScreen(
             InformationRow("Завершение чтения",
                 if (book.historical) book.end.label else "Цикл не завершён")
         }
+        if (onDelete != null) JournalButton("Удалить книгу", onDelete, Modifier.fillMaxWidth(), kind = ButtonKind.DANGER)
     }
 }
 
@@ -61,7 +63,7 @@ private fun BookSummary(bookId: BookId, book: BookDraft) {
         Column(verticalArrangement = Arrangement.spacedBy(Space.md)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.lg)) {
                 JournalCover(book.title, book.author, bookId.value, Modifier.width(width).testTag("info-cover"),
-                    painter = book.cover?.let { painterResource(it) })
+                    painter = coverPainter(book.cover, book.coverKey))
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
                     if (!narrow) TitleAndAuthor(book)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.md),

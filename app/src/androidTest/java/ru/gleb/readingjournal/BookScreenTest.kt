@@ -18,10 +18,11 @@ import kotlin.math.abs
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
-import ru.gleb.readingjournal.app.MainActivity
+import ru.gleb.readingjournal.testing.FixtureActivity
 
 class BookScreenTest {
-    @get:Rule val rule = createAndroidComposeRule<MainActivity>()
+    init { FixtureActivity.render = { ru.gleb.readingjournal.app.JournalApp() } }
+    @get:Rule val rule = createAndroidComposeRule<FixtureActivity>()
 
     @Test fun readingOpensItsEditionWithExpandedCoverAndSeparateProgress() {
         rule.onNodeWithText("Закладка", substring = true).assertDoesNotExist()
@@ -35,18 +36,19 @@ class BookScreenTest {
         node("book-progress-track").assertHasNoClickAction()
         assertEquals(2f / 3, node("book-progress-track").fetchSemanticsNode()
             .config[SemanticsProperties.ProgressBarRangeInfo].current, .00001f)
-        rule.onNode(hasContentDescription("Подтверждено 12 страниц") and
-            hasAnyAncestor(hasTestTag("book-history-2026-11-18"))).assertIsDisplayed()
-        LibraryTestTrace("ui04-history").use { it.capture("ui04-history-light") }
         rule.onNodeWithText("Закладка", substring = true).assertDoesNotExist()
         rule.onNodeWithTag("chrome-tabs").assertDoesNotExist()
         node("book-back").assertWidthIsEqualTo(48.dp).assertHeightIsEqualTo(48.dp)
             .assertContentDescriptionEquals("Назад")
         node("book-information").assertWidthIsEqualTo(48.dp).assertHeightIsEqualTo(48.dp)
             .assertContentDescriptionEquals("Информация о книге")
+        node("book-content-reading").performScrollToNode(hasTestTag("book-history-2026-11-18"))
+        rule.onNode(hasContentDescription("Подтверждено 12 страниц") and
+            hasAnyAncestor(hasTestTag("book-history-2026-11-18")), useUnmergedTree = true).assertIsDisplayed()
+        LibraryTestTrace("ui04-history").use { it.capture("ui04-history-light") }
         tab("statistics").performClick().assertIsSelected()
-        node("book-content-statistics").performScrollToNode(hasText("168 стр."))
-        rule.onNodeWithText("168 стр.").assertIsDisplayed()
+        node("book-content-statistics").performScrollToNode(hasTestTag("book-statistics-pages"))
+        node("book-statistics-pages").assertTextContains("Не менее 168 стр.", substring = true).assertIsDisplayed()
     }
 
     @Test fun libraryOpensTheDistinctEditionAndBackRestoresItsSource() {
@@ -93,6 +95,7 @@ class BookScreenTest {
         open("atlas")
         tab("reading").assertIsSelected()
         node("book-cover").assertWidthIsEqualTo(160.dp)
+        node("book-content-reading").performScrollToNode(hasText("Демонстрационная история"))
         rule.onNodeWithText("Демонстрационная история").assertIsDisplayed()
     }
 
@@ -129,6 +132,7 @@ class BookScreenTest {
         node("book-cover").assertWidthIsEqualTo(160.dp)
         tab("reading").performClick().assertIsSelected()
         node("book-cover").assertWidthIsEqualTo(40.dp)
+        node("book-content-reading").performScrollToNode(hasText("Записей чтения пока нет"))
         rule.onNodeWithText("Записей чтения пока нет").assertIsDisplayed()
     }
 
@@ -147,8 +151,8 @@ class BookScreenTest {
         assertEquals(0f, reading.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].value(), .01f)
         node("book-cover").assertWidthIsEqualTo(160.dp)
         dragUp("book-header", 300)
-        reading.performScrollToIndex(9)
         val anchor = "book-history-2026-11-10"
+        reading.performScrollToNode(hasTestTag(anchor))
         node(anchor).assertIsDisplayed()
         val top = bounds(anchor).top
         tab("statistics").performClick().assertIsSelected()
@@ -236,7 +240,8 @@ class BookScreenTest {
             tab("reading").performTouchInput { click(center) }
             rule.mainClock.advanceTimeBy(900)
             tab("reading").assertIsSelected()
-            rule.onNodeWithText("Записей чтения пока нет").assertIsDisplayed()
+            node("book-content-reading").performScrollToNode(hasText("Записей чтения пока нет"))
+        rule.onNodeWithText("Записей чтения пока нет").assertIsDisplayed()
         } finally {
             rule.mainClock.autoAdvance = true
         }
@@ -369,7 +374,7 @@ class BookScreenTest {
         val monitor = ActivityLifecycleMonitorRegistry.getInstance()
         rule.waitUntil(30_000) {
             rule.runOnUiThread {
-                val activity = monitor.getActivitiesInStage(Stage.RESUMED).filterIsInstance<MainActivity>().singleOrNull()
+                val activity = monitor.getActivitiesInStage(Stage.RESUMED).filterIsInstance<FixtureActivity>().singleOrNull()
                 val configuration = activity?.resources?.configuration
                 configuration != null && configuration.orientation == orientation && abs(configuration.fontScale - font) < .01f
             }
@@ -404,15 +409,16 @@ class BookScreenTest {
 }
 
 class ColdBookLaunchTest {
+    init { FixtureActivity.render = { ru.gleb.readingjournal.app.JournalApp() } }
     @get:Rule val rule = createEmptyComposeRule()
 
     @Test fun aFreshActivityStartsAtReadingAfterThePreviousTaskFinishes() {
-        ActivityScenario.launch(MainActivity::class.java).use {
+        ActivityScenario.launch(FixtureActivity::class.java).use {
             rule.onNodeWithTag("reading-feed").performScrollToNode(hasTestTag("open-atlas"))
             rule.onNodeWithTag("open-atlas").performClick()
             rule.onNodeWithTag("book-tab-notes").performClick().assertIsSelected()
         }
-        ActivityScenario.launch(MainActivity::class.java).use {
+        ActivityScenario.launch(FixtureActivity::class.java).use {
             rule.onNodeWithTag("reading-feed").assertIsDisplayed()
             rule.onNodeWithTag("book-details-atlas").assertDoesNotExist()
         }

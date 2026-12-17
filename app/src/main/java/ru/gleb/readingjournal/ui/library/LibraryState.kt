@@ -1,6 +1,5 @@
 package ru.gleb.readingjournal.ui.library
 
-import ru.gleb.readingjournal.ui.forms.DemoEdition
 import java.text.Collator
 import java.time.LocalDate
 import java.util.Locale
@@ -46,7 +45,7 @@ internal data class LibrarySort(
     val direction: SortDirection = SortDirection.DESC,
 )
 
-internal data class DemoCycle(val ordinal: Int, val rating: Double?)
+internal data class CycleRating(val ordinal: Int, val rating: Double?)
 
 internal data class LibraryBook(
     val id: BookId,
@@ -55,16 +54,18 @@ internal data class LibraryBook(
     val status: ReadingStatus,
     val added: LocalDate,
     val lastRead: LocalDate?,
-    val pages: Int,
-    val reached: Int,
+    val pages: Int?,
+    val reached: Int?,
     val confirmedPages: Int?,
     val tagIds: Set<String> = emptySet(),
-    val cycles: List<DemoCycle> = emptyList(),
+    val cycles: List<CycleRating> = emptyList(),
     val cover: Int? = null,
+    val coverKey: String? = null,
+    val addedAt: java.time.Instant? = null,
 ) {
-    private val reachedProgress = ReachedProgress(reached, pages)
-    val progress: Float get() = checkNotNull(reachedProgress.fraction)
-    val percent: Int get() = checkNotNull(reachedProgress.percent)
+    val reachedProgress = ReachedProgress(reached, pages)
+    val progress get() = reachedProgress.fraction
+    val percent get() = reachedProgress.percent
     val rating: Double? get() = cycles.filter { it.rating != null }.maxByOrNull { it.ordinal }?.rating
 }
 
@@ -74,7 +75,6 @@ internal sealed interface LibraryMenu {
 }
 
 internal data class LibraryState(
-    val scenario: LibraryScenario = LibraryScenario.MANY,
     val books: List<LibraryBook> = emptyList(),
     val filters: LibraryFilters = LibraryFilters(),
     val sort: LibrarySort = LibrarySort(),
@@ -84,7 +84,7 @@ internal data class LibraryState(
     val menu: LibraryMenu? = null,
     val scrollReset: Int = 0,
     val searchReset: Int = 0,
-    val editions: Map<BookId, DemoEdition> = emptyMap(),
+    val tags: List<LibraryTag> = emptyList(),
     val rangeOffer: BookId? = null,
 ) {
     val canReorder: Boolean get() = sort.key == LibrarySortKey.MANUAL && !filters.active
@@ -125,13 +125,15 @@ internal fun sortBooks(
         if (sort.direction == SortDirection.ASC) collator.compare(a, b) else collator.compare(b, a)
     return books.sortedWith { a, b ->
         val primary = when (sort.key) {
-            LibrarySortKey.ADDED -> compare(a.added, b.added)
+            LibrarySortKey.ADDED -> compare(a.addedAt, b.addedAt).takeIf { it != 0 } ?: compare(a.added, b.added)
             LibrarySortKey.LAST_READ -> compare(a.lastRead, b.lastRead)
             LibrarySortKey.TITLE -> compareText(a.title, b.title)
             LibrarySortKey.AUTHOR -> compareText(a.author, b.author)
             LibrarySortKey.PROGRESS -> {
                 // Compare fractions exactly even when two displayed percentages round to the same value.
-                compare(a.reached.toLong() * b.pages, b.reached.toLong() * a.pages)
+                if (a.progress == null || b.progress == null) compare(a.progress, b.progress)
+                else compare(checkNotNull(a.reached).toLong() * checkNotNull(b.pages),
+                    checkNotNull(b.reached).toLong() * checkNotNull(a.pages))
             }
             LibrarySortKey.RATING -> compare(a.rating, b.rating)
             LibrarySortKey.MANUAL -> (positions[a.id] ?: Int.MAX_VALUE).compareTo(positions[b.id] ?: Int.MAX_VALUE)

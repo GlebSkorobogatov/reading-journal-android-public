@@ -214,8 +214,14 @@ fun JournalDialog(title: String, text: String, onDismiss: () -> Unit) {
 }
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun JournalSheet(onDismiss: () -> Unit, showClose: Boolean = true, content: @Composable ColumnScope.() -> Unit) {
+fun JournalSheet(onDismiss: () -> Unit, showClose: Boolean = true, fullyExpanded: Boolean = false,
+    content: @Composable ColumnScope.() -> Unit) {
     ModalBottomSheet(onDismissRequest = onDismiss, shape = JournalShape.sheet,
+        sheetState = rememberBottomSheetState(
+            initialValue = SheetValue.Hidden,
+            enabledValues = if (fullyExpanded) setOf(SheetValue.Hidden, SheetValue.Expanded)
+                else setOf(SheetValue.Hidden, SheetValue.PartiallyExpanded, SheetValue.Expanded),
+        ),
         containerColor = LocalJournalColors.current.surface, tonalElevation = 0.dp) {
         Column(Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState())
             .padding(Space.lg), verticalArrangement = Arrangement.spacedBy(Space.md)) {
@@ -230,6 +236,7 @@ fun JournalSheet(onDismiss: () -> Unit, showClose: Boolean = true, content: @Com
 fun JournalDialog(
     title: String, text: String, onDismiss: () -> Unit,
     confirmLabel: String, onConfirm: () -> Unit, dismissLabel: String,
+    confirmKind: ButtonKind = ButtonKind.DANGER,
 ) {
     Dialog(onDismissRequest = onDismiss) {
         Surface(shape = JournalShape.largeCard, color = LocalJournalColors.current.surface) {
@@ -238,7 +245,7 @@ fun JournalDialog(
                 Text(title, Modifier.semantics { heading() }, style = JournalType.section)
                 Text(text)
                 JournalButton(dismissLabel, onDismiss, Modifier.fillMaxWidth())
-                JournalButton(confirmLabel, onConfirm, Modifier.fillMaxWidth(), kind = ButtonKind.DANGER)
+                JournalButton(confirmLabel, onConfirm, Modifier.fillMaxWidth(), kind = confirmKind)
             }
         }
     }

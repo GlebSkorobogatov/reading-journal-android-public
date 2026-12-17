@@ -13,7 +13,7 @@ import ru.gleb.readingjournal.ui.designsystem.*
 
 @Composable
 internal fun ConflictWizard(
-    plan: ConflictPlan,
+    plan: ConflictReview,
     answers: Map<String, ConflictAnswer>,
     onChange: (Map<String, ConflictAnswer>) -> Unit,
     onReview: () -> Unit,
@@ -52,8 +52,8 @@ internal fun ConflictWizard(
 }
 
 @Composable
-private fun ProposedChange(plan: ConflictPlan) {
-    Text("Демонстрация · ${plan.bookTitle}", style = JournalType.secondary,
+private fun ProposedChange(plan: ConflictReview) {
+    Text(plan.bookTitle, style = JournalType.secondary,
         color = LocalJournalColors.current.textSecondary)
     Text("Объём · ${plan.oldPages ?: "неизвестен"} → ${plan.pages} стр.", style = JournalType.section)
     plan.changes.forEach { Text(it, style = JournalType.body) }
@@ -118,7 +118,7 @@ private fun CorrectionEditor(
 
 @Composable
 internal fun ConflictSummary(
-    plan: ConflictPlan,
+    plan: ConflictReview,
     answers: Map<String, ConflictAnswer>,
     onConfirm: () -> Unit,
     onBack: () -> Unit,
@@ -136,15 +136,8 @@ internal fun ConflictSummary(
             }
             HorizontalDivider(thickness = Metric.border, color = colors.outline)
             Text("Последствия", Modifier.semantics { heading() }, style = JournalType.section)
-            Text("Статус книги останется прежним. Вы примените черновик и исправления только в демонстрации.",
-                style = JournalType.body)
-            if (plan.changesCurrentHistory) {
-                Text("После правки диапазонов текущего цикла число подтверждённых страниц и вклад записей " +
-                    "будут недоступны до пересчёта.", style = JournalType.secondary)
-            }
-            Text("В функциональной версии объём и связанные исправления сохранятся одной атомарной операцией " +
-                "с пересчётом прогресса, карты, статистики, XP и достижений.",
-                style = JournalType.secondary, color = colors.textSecondary)
+            Text(plan.summary, style = JournalType.body)
+            plan.consequences(answers).forEach { Text(it, style = JournalType.secondary) }
             JournalButton("Подтвердить изменения", onConfirm, Modifier.fillMaxWidth().testTag("conflict-confirm"))
         } else {
             Text("Проверьте незавершённые исправления.", style = JournalType.body, color = colors.error)

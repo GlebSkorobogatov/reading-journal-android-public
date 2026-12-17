@@ -1,0 +1,111 @@
+package ru.gleb.readingjournal
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import ru.gleb.readingjournal.testing.FixtureActivity
+import ru.gleb.readingjournal.ui.designsystem.JournalChrome
+import ru.gleb.readingjournal.ui.designsystem.JournalTheme
+import ru.gleb.readingjournal.ui.designsystem.JournalType
+import ru.gleb.readingjournal.ui.overview.StatisticsDestination
+
+@RunWith(AndroidJUnit4::class)
+class VisualIntegrationTest {
+    init { FixtureActivity.render = { ru.gleb.readingjournal.app.JournalApp() } }
+    @get:Rule val rule = createAndroidComposeRule<FixtureActivity>()
+    private fun node(tag: String) = rule.onNodeWithTag(tag)
+    private fun offset() = node("statistics-feed").fetchSemanticsNode()
+        .config[SemanticsProperties.VerticalScrollAxisRange].value()
+
+    private fun target(item: SemanticsNodeInteraction) {
+        val size = item.assertHasClickAction().fetchSemanticsNode().size
+        val minimum = rule.density.density * 48f - .5f
+        assertTrue("Target $size", minOf(size.width, size.height) >= minimum)
+    }
+
+    @Test fun threeRootsAndExactlyFourAccessibleOutletsReturnToTheSameOverview() {
+        val tab = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)
+        val titles = listOf("Читаю сейчас", "Статистика", "Библиотека")
+        val tabs = rule.onAllNodes(tab).fetchSemanticsNodes().sortedBy { it.boundsInRoot.left }
+        assertEquals(titles, tabs.map { it.config[SemanticsProperties.ContentDescription].single() })
+        titles.forEach { target(rule.onNode(tab and hasContentDescription(it))) }
+        rule.onNode(tab and hasContentDescription(titles.first())).assertIsSelected()
+        rule.onNode(tab and hasContentDescription("Статистика")).performClick().assertIsSelected()
+
+        val outlets = linkedMapOf(
+            "xp-card" to "Achievements",
+            "overview-ReadingDynamics" to "ReadingDynamics",
+            "overview-ActivityCalendar" to "ActivityCalendar",
+            "overview-ReadingRecords" to "ReadingRecords",
+        )
+        assertEquals(outlets.values.toList(), StatisticsDestination.entries.map { it.route })
+        val actions = rule.onAllNodes(hasAnyAncestor(hasTestTag("statistics-feed")) and hasClickAction())
+            .fetchSemanticsNodes()
+        assertEquals((outlets.keys + listOf("period-PREVIOUS", "period-NEXT")).sorted(),
+            actions.map { it.config[SemanticsProperties.TestTag] }.sorted())
+        for (tag in listOf("period-PREVIOUS", "period-NEXT")) target(node(tag))
+        node("period-NEXT").performScrollTo().performClick()
+        for ((tag, route) in outlets) {
+            val item = node(tag).performScrollTo()
+            target(item)
+            val before = offset()
+            item.performClick()
+            node("page-$route").assertIsDisplayed()
+            node("placeholder-content").assertDoesNotExist()
+            node("chrome-tabs").assertDoesNotExist()
+            val back = rule.onNodeWithContentDescription("Назад")
+            target(back)
+            back.performClick()
+            node("selected-period").assertTextEquals("30 дней")
+            node(tag).assertIsDisplayed()
+            assertEquals(before, offset(), 1f)
+        }
+    }
+}
+
+@RunWith(AndroidJUnit4::class)
+class IslandHeadingTest {
+    @get:Rule val rule = createComposeRule()
+
+    @Test fun achievementsAt320DpAndDoubleScaleKeepsEveryLetterAndNoOrphan() {
+        rule.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(1f, 2f)) {
+                JournalTheme {
+                    Box(Modifier.width(320.dp)) {
+                        JournalChrome("Достижения", "Назад", {}) {}
+                    }
+                }
+            }
+        }
+        val layouts = mutableListOf<TextLayoutResult>()
+        rule.onNodeWithText("Достижения").assertIsDisplayed()
+            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { assertTrue(it(layouts)) }
+        val layout = layouts.single()
+        assertEquals(JournalType.section.fontSize, layout.layoutInput.style.fontSize)
+        assertFalse(layout.hasVisualOverflow)
+        assertEquals("Достижения".length, layout.getLineEnd(layout.lineCount - 1))
+        for (line in 0 until layout.lineCount) {
+            assertFalse(layout.isLineEllipsized(line))
+            assertTrue(layout.getLineEnd(line) - layout.getLineStart(line) > 1)
+        }
+        val title = rule.onNodeWithTag("chrome-title").fetchSemanticsNode().boundsInRoot
+        val back = rule.onNodeWithTag("chrome-action").fetchSemanticsNode().boundsInRoot
+        assertTrue(title.right < back.left)
+    }
+}

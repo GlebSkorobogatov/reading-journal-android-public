@@ -1,6 +1,5 @@
 package ru.gleb.readingjournal.ui.forms
 
-import androidx.annotation.DrawableRes
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -10,13 +9,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import ru.gleb.readingjournal.ui.designsystem.JournalButton
 import ru.gleb.readingjournal.ui.designsystem.JournalIslandAction
 import ru.gleb.readingjournal.ui.designsystem.Space
 
 @Composable
-internal fun CoverPreview(@DrawableRes cover: Int, onBack: () -> Unit, onUse: () -> Unit) {
+internal fun CoverPreview(painter: androidx.compose.ui.graphics.painter.Painter, name: String?,
+    onBack: () -> Unit, onUse: () -> Unit) {
     BoxWithConstraints(Modifier.fillMaxSize()
         .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical))
         .padding(start = Space.lg, end = Space.lg, top = Space.sm, bottom = Space.lg)) {
@@ -25,7 +24,7 @@ internal fun CoverPreview(@DrawableRes cover: Int, onBack: () -> Unit, onUse: ()
             val actionWidth = maxWidth * .4f
             Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(Space.md)) {
                 JournalIslandAction("Назад", onBack)
-                PreviewImage(cover, Modifier.weight(1f).fillMaxHeight())
+                PreviewImage(painter, name, Modifier.weight(1f).fillMaxHeight())
                 Column(Modifier.widthIn(max = actionWidth).align(Alignment.CenterVertically)
                     .verticalScroll(rememberScrollState())) {
                     UseCoverButton(onUse)
@@ -34,7 +33,7 @@ internal fun CoverPreview(@DrawableRes cover: Int, onBack: () -> Unit, onUse: ()
         } else {
             Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Space.md)) {
                 JournalIslandAction("Назад", onBack)
-                PreviewImage(cover, Modifier.weight(1f).fillMaxWidth())
+                PreviewImage(painter, name, Modifier.weight(1f).fillMaxWidth())
                 UseCoverButton(onUse, Modifier.fillMaxWidth())
             }
         }
@@ -47,10 +46,8 @@ private fun UseCoverButton(onUse: () -> Unit, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun PreviewImage(@DrawableRes cover: Int, modifier: Modifier) {
-    val painter = painterResource(cover)
+private fun PreviewImage(painter: androidx.compose.ui.graphics.painter.Painter, name: String?, modifier: Modifier) {
     val size = painter.intrinsicSize
-    val name = coverChoices.firstOrNull { it.first == cover }?.second
     Box(modifier, contentAlignment = Alignment.Center) {
         Image(painter, name?.let { "Предпросмотр обложки «$it»" } ?: "Предпросмотр обложки",
             Modifier.aspectRatio(size.width / size.height).testTag("cover-preview"),

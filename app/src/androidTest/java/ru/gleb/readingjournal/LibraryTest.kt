@@ -28,7 +28,7 @@ import org.junit.After
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
-import ru.gleb.readingjournal.app.MainActivity
+import ru.gleb.readingjournal.testing.FixtureActivity
 import ru.gleb.readingjournal.ui.library.LibraryAction
 import ru.gleb.readingjournal.ui.library.LibraryViewModel
 import ru.gleb.readingjournal.ui.library.TagMatch
@@ -37,7 +37,8 @@ import android.os.ParcelFileDescriptor
 import kotlin.math.abs
 
 class LibraryTest {
-    @get:Rule val rule = createAndroidComposeRule<MainActivity>()
+    init { FixtureActivity.render = { ru.gleb.readingjournal.app.JournalApp() } }
+    @get:Rule val rule = createAndroidComposeRule<FixtureActivity>()
 
     @After fun removeFixturePreferences() {
         rule.activity.getSharedPreferences("library_demo", 0).edit(commit = true) { clear() }
@@ -441,7 +442,7 @@ class LibraryTest {
         control("Теги").performClick()
         choose("Природа")
         rule.onNodeWithText("Управление тегами").performScrollTo().performClick()
-        rule.onNodeWithText("Управление тегами · UI-06").assertIsDisplayed()
+        rule.onNodeWithText("Управление тегами").assertIsDisplayed()
         back()
         control("Теги").assert(hasStateDescription("Фильтр не выбран"))
         book(1).performClick()
@@ -578,7 +579,7 @@ class LibraryTest {
             .substringAfter("Night mode: ").trim()
         val lifecycle = ActivityLifecycleMonitorRegistry.getInstance()
         val callback = ActivityLifecycleCallback { activity, stage ->
-            if (activity is MainActivity) {
+            if (activity is FixtureActivity) {
                 val configuration = activity.resources.configuration
                 trace.note("Activity ${System.identityHashCode(activity)} $stage " +
                     "font=${configuration.fontScale} orientation=${configuration.orientation} " +
@@ -686,7 +687,7 @@ class LibraryTest {
     ) = trace.step("wait for resumed Activity: $description") {
         rule.waitUntil(30_000) {
             rule.runOnUiThread {
-                val resumed = lifecycle.getActivitiesInStage(Stage.RESUMED).filterIsInstance<MainActivity>().singleOrNull()
+                val resumed = lifecycle.getActivitiesInStage(Stage.RESUMED).filterIsInstance<FixtureActivity>().singleOrNull()
                 resumed != null && matches(resumed.resources.configuration)
             }
         }

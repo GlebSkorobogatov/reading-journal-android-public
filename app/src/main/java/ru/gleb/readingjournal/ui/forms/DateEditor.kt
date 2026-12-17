@@ -31,6 +31,7 @@ internal fun DateEditor(
     error: String?,
     prefix: String,
     modifier: Modifier = Modifier,
+    today: LocalDate = LocalDate.now(),
 ) {
     var choosing by rememberSaveable { mutableStateOf(false) }
     val focus = LocalFocusManager.current
@@ -68,7 +69,7 @@ internal fun DateEditor(
         JournalSheet(onDismiss = { choosing = false }) {
             Text(label, Modifier.semantics { heading() }, style = JournalType.section)
             if (value.precision == DatePrecision.DAY) {
-                DayCalendar(value.day, prefix) { day ->
+                DayCalendar(value.day, prefix, today) { day ->
                     onChange(value.copy(day = day))
                     choosing = false
                 }
@@ -92,8 +93,12 @@ private val weekdays = listOf("Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "�
 
 /** Browsing the calendar never writes a guessed day into the draft. */
 @Composable
-private fun DayCalendar(selected: LocalDate?, prefix: String, onPick: (LocalDate) -> Unit) {
-    val today = LocalDate.now()
+internal fun DayCalendar(
+    selected: LocalDate?,
+    prefix: String,
+    today: LocalDate = LocalDate.now(),
+    onPick: (LocalDate) -> Unit,
+) {
     var year by rememberSaveable { mutableStateOf((selected ?: today).year.toString()) }
     var month by rememberSaveable { mutableIntStateOf((selected ?: today).monthValue) }
     JournalField(year, { year = it }, "Год", Modifier.testTag("$prefix-calendar-year"),

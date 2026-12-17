@@ -19,8 +19,8 @@ import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
-import ru.gleb.readingjournal.app.MainActivity
-import ru.gleb.readingjournal.app.ShellViewModel
+import ru.gleb.readingjournal.testing.FixtureActivity
+import ru.gleb.readingjournal.app.FixtureShellViewModel
 import ru.gleb.readingjournal.app.ThemeMode
 import ru.gleb.readingjournal.demo.DemoAction
 import ru.gleb.readingjournal.demo.DemoScenario
@@ -33,7 +33,8 @@ import kotlin.math.abs
 
 /** Full device-screen captures from the running application, with actual Android font scale and orientation. */
 class OverviewEvidenceTest {
-    @get:Rule val rule = createAndroidComposeRule<MainActivity>()
+    init { FixtureActivity.render = { ru.gleb.readingjournal.app.JournalApp() } }
+    @get:Rule val rule = createAndroidComposeRule<FixtureActivity>()
     private val tab = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)
     private val metricKeys = listOf("pages", "cycles", "streak")
 
@@ -276,7 +277,7 @@ class OverviewEvidenceTest {
     }
 
     private fun theme(mode: ThemeMode) = rule.runOnIdle {
-        ViewModelProvider(rule.activity)[ShellViewModel::class.java].selectTheme(mode)
+        ViewModelProvider(rule.activity)[FixtureShellViewModel::class.java].selectTheme(mode)
     }
 
     private fun configureDemo(scenario: DemoScenario, allTime: Boolean = false) = rule.runOnIdle {

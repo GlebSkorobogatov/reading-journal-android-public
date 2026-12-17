@@ -13,13 +13,14 @@ import androidx.test.runner.lifecycle.Stage
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
-import ru.gleb.readingjournal.app.MainActivity
-import ru.gleb.readingjournal.app.ShellViewModel
+import ru.gleb.readingjournal.testing.FixtureActivity
+import ru.gleb.readingjournal.app.FixtureShellViewModel
 import java.io.FileInputStream
 import kotlin.math.abs
 
 class LifecycleLayoutTest {
-    @get:Rule val rule = createAndroidComposeRule<MainActivity>()
+    init { FixtureActivity.render = { ru.gleb.readingjournal.app.JournalApp() } }
+    @get:Rule val rule = createAndroidComposeRule<FixtureActivity>()
     @Test fun landscapeLargeTextAndBackgroundPreserveContext() {
         val originalScale = rule.activity.resources.configuration.fontScale
         val originalOrientation = rule.activity.resources.configuration.orientation
@@ -92,7 +93,7 @@ class LifecycleLayoutTest {
     private fun assertLibrary() {
         rule.runOnIdle {
             val activity = rule.activity
-            val savedPage = ViewModelProvider(activity)[ShellViewModel::class.java].rootPage
+            val savedPage = ViewModelProvider(activity)[FixtureShellViewModel::class.java].rootPage
             assertEquals("Saved Library page in $activity (${activity.resources.configuration})", 2, savedPage)
         }
         rule.onNode(hasContentDescription("Библиотека") and hasClickAction()).assertIsSelected()
@@ -123,7 +124,7 @@ class LifecycleLayoutTest {
         rule.waitUntil("resumed Activity laid out in orientation=$orientation fontScale=$scale", 30_000) {
             rule.runOnUiThread {
                 val activity = ActivityLifecycleMonitorRegistry.getInstance()
-                    .getActivitiesInStage(Stage.RESUMED).filterIsInstance<MainActivity>().singleOrNull()
+                    .getActivitiesInStage(Stage.RESUMED).filterIsInstance<FixtureActivity>().singleOrNull()
                     ?: return@runOnUiThread false
                 val current = activity.resources.configuration
                 val decor = activity.window.decorView

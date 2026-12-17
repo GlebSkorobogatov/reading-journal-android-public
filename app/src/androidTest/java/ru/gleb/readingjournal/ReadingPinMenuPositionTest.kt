@@ -21,8 +21,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
-import ru.gleb.readingjournal.app.MainActivity
-import ru.gleb.readingjournal.app.ShellViewModel
+import ru.gleb.readingjournal.testing.FixtureActivity
+import ru.gleb.readingjournal.app.FixtureShellViewModel
 import ru.gleb.readingjournal.app.ThemeMode
 import ru.gleb.readingjournal.demo.DemoAction
 import ru.gleb.readingjournal.demo.DemoScenario
@@ -33,7 +33,8 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 class ReadingPinMenuPositionTest {
-    @get:Rule val rule = createAndroidComposeRule<MainActivity>()
+    init { FixtureActivity.render = { ru.gleb.readingjournal.app.JournalApp() } }
+    @get:Rule val rule = createAndroidComposeRule<FixtureActivity>()
 
     @Test fun portraitMenuFollowsEachButtonAndOpensAboveAtTheWindowEdge() =
         LibraryTestTrace("ui04-pin-menu-geometry-portrait").use { trace ->
@@ -174,7 +175,7 @@ class ReadingPinMenuPositionTest {
     }
 
     private fun selectTheme(theme: ThemeMode) = rule.runOnIdle {
-        ViewModelProvider(rule.activity)[ShellViewModel::class.java].selectTheme(theme)
+        ViewModelProvider(rule.activity)[FixtureShellViewModel::class.java].selectTheme(theme)
     }
 
     private fun selectDemo(scenario: DemoScenario) = rule.runOnIdle {

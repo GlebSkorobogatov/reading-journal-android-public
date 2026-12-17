@@ -17,7 +17,7 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
+import ru.gleb.readingjournal.ui.designsystem.coverPainter
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
@@ -100,7 +100,7 @@ internal fun BookHeader(
     overflow: BookHeaderScroll? = null,
 ) {
     val fontScale = LocalDensity.current.fontScale
-    val cover = book.cover?.let { painterResource(it) }
+    val cover = coverPainter(book.cover, book.coverKey)
     val colors = LocalJournalColors.current
     val detailsRight = if (wideAndShort) 1f else (fraction * 2f).coerceAtMost(1f)
     val moveUp = if (wideAndShort) 1f else (fraction * 2f - 1f).coerceIn(0f, 1f)
