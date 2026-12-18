@@ -1,0 +1,140 @@
+name: Android 15 reading record save with IME
+on:
+  push:
+    branches: [codex/f15-api35-record-save-ime-probe]
+    paths: [.github/workflows/android-api35-record-save-ime-probe.yml]
+permissions:
+  contents: read
+jobs:
+  diagnose:
+    if: github.repository == 'GlebSkorobogatov/reading-journal-android-public'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      TARGET_TEST: ru.gleb.readingjournal.LocalLibraryFlowTest#xpFromTheLauncherFollowsTodayEditAndDeletionWithoutReplayingNotices
+      EVIDENCE_DIR: app/build/api35-record-save-ime-evidence
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: '17.0.21+9'
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
+        with:
+          cache-read-only: true
+      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
+        with:
+          cmdline-tools-version: '16111833'
+          packages: ''
+      - run: android --no-metrics --sdk="$ANDROID_HOME" sdk install platform-tools platforms/android-37.0 build-tools/36.0.0
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Run the one reading record test on API 35
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
+        env:
+          PROBE_RUNNER: |
+            import os
+            from pathlib import Path
+            import subprocess
+
+            evidence = Path(os.environ["EVIDENCE_DIR"])
+            evidence.mkdir(parents=True, exist_ok=True)
+            devices = subprocess.check_output(("adb", "devices"), text=True, timeout=20)
+            attached = [row.split() for row in devices.splitlines()[1:] if row.strip()]
+            if len(attached) != 1 or not attached[0][0].startswith("emulator-") or attached[0][1:] != ["device"]:
+                (evidence / "devices.txt").write_text(devices)
+                raise SystemExit("Expected exactly one online emulator")
+            adb = ("adb", "-s", attached[0][0])
+
+            def read(*args):
+                return subprocess.check_output((*adb, *args), text=True, timeout=20).strip()
+
+            sdk = read("shell", "getprop", "ro.build.version.sdk")
+            boot = read("shell", "getprop", "sys.boot_completed")
+            size = read("shell", "wm", "size")
+            density = read("shell", "wm", "density")
+            keyboard = read("shell", "settings", "get", "secure", "default_input_method")
+            fingerprint = read("shell", "getprop", "ro.build.fingerprint")
+            display = f"{devices}API {sdk}; boot_completed={boot}\n{size}\n{density}\nIME: {keyboard}\n{fingerprint}\n"
+            (evidence / "display.txt").write_text(display)
+            print(display, flush=True)
+            if (sdk, boot, size, density) != ("35", "1", "Physical size: 1080x1920", "Physical density: 420"):
+                raise SystemExit("The booted emulator must match the API 35 Pixel 2 diagnostic geometry")
+
+            def capture(name, *args):
+                try:
+                    data = subprocess.check_output((*adb, *args), timeout=20)
+                    (evidence / name).write_bytes(data)
+                except (OSError, subprocess.SubprocessError) as error:
+                    (evidence / f"{name}.unavailable.txt").write_text(f"{error}\n")
+
+            selector = os.environ["TARGET_TEST"]
+            log_filter = ("-v", "threadtime", "-s", "RecordEditIme:I", "ImeTracker:I", "TestRunner:I", "AndroidRuntime:E")
+            command = ("./gradlew", ":app:connectedDebugAndroidTest", "--console=plain",
+                       "-Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true",
+                       f"-Pandroid.testInstrumentationRunnerArguments.class={selector}")
+            with (evidence / "trace.log").open("wb") as trace, subprocess.Popen(
+                (*adb, "logcat", "-T", "1", *log_filter), stdout=trace, stderr=subprocess.STDOUT,
+            ) as logcat:
+                try:
+                    with (evidence / "gradle.log").open("w", buffering=1) as gradle_log, subprocess.Popen(
+                        command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                    ) as gradle:
+                        for line in gradle.stdout:
+                            gradle_log.write(line)
+                            print(line, end="", flush=True)
+                        status = gradle.wait()
+                    if status:
+                        capture("runner-failure.png", "exec-out", "screencap", "-p")
+                        capture("failure-logcat.txt", "logcat", "-d", *log_filter)
+                        capture("failure-window.txt", "shell", "dumpsys", "window")
+                finally:
+                    logcat.terminate()
+                    try:
+                        logcat.wait(timeout=5)
+                    except subprocess.TimeoutExpired:
+                        logcat.kill()
+                        logcat.wait()
+            raise SystemExit(status)
+        with:
+          emulator-build: '16863232'
+          api-level: 35
+          arch: x86_64
+          target: default
+          profile: pixel_2
+          disable-animations: false
+          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -camera-back none -no-metrics
+          script: python3 -c "$PROBE_RUNNER"
+      - name: Verify exact JUnit membership and outcome
+        if: always()
+        run: |
+          results=app/build/outputs/androidTest-results/connected/debug
+          python3 - "$results" <<'PY'
+          import os
+          from pathlib import Path
+          import sys
+          import xml.etree.ElementTree as ET
+
+          expected = [os.environ["TARGET_TEST"]]
+          actual = sorted(f"{case.get('classname')}#{case.get('name')}"
+                          for path in Path(sys.argv[1]).rglob("TEST-*.xml")
+                          for case in ET.parse(path).getroot().iter("testcase"))
+          if actual != expected:
+              raise SystemExit(f"JUnit membership mismatch: expected {expected}, got {actual}")
+          print(f"JUnit membership verified: {actual[0]} ran exactly once")
+          PY
+          python3 .github/scripts/verify_test_results.py "$results" --minimum 1 --diagnostic-log "$EVIDENCE_DIR/gradle.log"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: android-api35-record-save-ime-evidence
+          path: |
+            app/build/api35-record-save-ime-evidence/
+            app/build/outputs/androidTest-results/connected/debug/
+          retention-days: 7
+          if-no-files-found: error

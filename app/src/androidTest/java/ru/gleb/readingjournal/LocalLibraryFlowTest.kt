@@ -4,13 +4,20 @@ import android.app.Activity
 import android.app.Instrumentation
 import android.content.Context
 import android.content.Intent
+import android.graphics.Rect as AndroidRect
 import android.net.Uri
+import android.os.ParcelFileDescriptor
+import android.util.Log
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.test.runner.intent.IntentStubberRegistry
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.test.espresso.Espresso.pressBack
@@ -38,6 +45,7 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZoneOffset
 import java.util.UUID
+import kotlin.math.roundToInt
 
 /** Exercise the launcher and the real local journal. Never run against an existing catalog. */
 @RunWith(AndroidJUnit4::class)
@@ -572,7 +580,8 @@ class LocalLibraryFlowTest {
             inReading("book-history-$today").performClick()
             clickRecordControl("edit-reading-record")
             fill("reading-record-last", last)
-            saveReading("book-content-reading")
+            saveEditWithOpenKeyboard(last)
+            await(hasTestTag("book-content-reading"))
             tag("achievement-notice").assertDoesNotExist()
         }
         edit("279")
@@ -591,6 +600,90 @@ class LocalLibraryFlowTest {
         overview("0")
         clickRecordControl("achievement-history")
         rule.onNodeWithText("Наград пока нет").assertExists()
+    }
+
+    private fun saveEditWithOpenKeyboard(last: String) {
+        val ime = WindowInsetsCompat.Type.ime()
+        tag("reading-record-last").assertIsFocused()
+        rule.waitUntil("Keyboard open for record edit $last", 15_000) {
+            rule.runOnUiThread {
+                val decor = rule.activity.window.decorView
+                ViewCompat.getRootWindowInsets(decor)?.isVisible(ime) == true && decor.hasWindowFocus()
+            }
+        }
+        val form = rule.onNode(SemanticsMatcher("Reading record form") {
+            it.config.getOrNull(SemanticsProperties.TestTag)?.startsWith("record-destination-") == true
+        })
+        val save = tag("save-reading-record").assertIsEnabled()
+
+        fun snapshot(swipes: Int): RecordEditViewport {
+            val formNode = form.fetchSemanticsNode()
+            val saveNode = save.fetchSemanticsNode()
+            val state = rule.runOnUiThread {
+                val activity = rule.activity
+                val decor = activity.window.decorView
+                val insets = checkNotNull(ViewCompat.getRootWindowInsets(decor))
+                val imeBottom = insets.getInsets(ime).bottom
+                val frame = AndroidRect().also { decor.getWindowVisibleDisplayFrame(it) }
+                val windowBottom = activity.windowManager.currentWindowMetrics.bounds.bottom
+                val aboveIme = Rect(frame.left.toFloat(), frame.top.toFloat(), frame.right.toFloat(),
+                    minOf(frame.bottom, windowBottom - imeBottom).toFloat())
+                val viewport = formNode.clippedScreenBounds().intersect(aboveIme)
+                val button = Rect(saveNode.positionOnScreen, saveNode.size.toSize())
+                val visible = saveNode.clippedScreenBounds().intersect(viewport)
+                val scroll = formNode.config[SemanticsProperties.VerticalScrollAxisRange]
+                RecordEditViewport(viewport, button, visible, insets.isVisible(ime), imeBottom,
+                    decor.hasWindowFocus(), scroll.value(), scroll.maxValue())
+            }
+            Log.i("RecordEditIme", "edit=$last swipes=$swipes $state")
+            assertTrue("The form must stay focused with a docked keyboard: $state",
+                state.windowFocused && state.imeVisible && state.imeBottom > 0)
+            return state
+        }
+
+        // Use Android's touchscreen input path for both gestures. Stop before tapping if the
+        // whole button cannot be brought above the IME with the keyboard still visible.
+        var state = snapshot(swipes = 0)
+        var swipes = 0
+        while (!state.buttonVisible && swipes < 6) {
+            val area = state.viewport
+            assertFalse("No visible form area for a swipe: $state", area.isEmpty)
+            val x = area.center.x.roundToInt()
+            val startY = (area.top + area.height * .85f).roundToInt()
+            val endY = (area.top + area.height * .2f).roundToInt()
+            recordEditorTouch("swipe $x $startY $x $endY 400")
+            state = snapshot(++swipes)
+        }
+
+        assertTrue("Save must be fully above the open keyboard after $swipes swipe(s): $state", state.buttonVisible)
+        val tap = state.button.center
+        Log.i("RecordEditIme", "edit=$last tapScreenPx=$tap afterSwipes=$swipes")
+        recordEditorTouch("tap ${tap.x.roundToInt()} ${tap.y.roundToInt()}")
+    }
+
+    private fun SemanticsNode.clippedScreenBounds(): Rect =
+        boundsInWindow.translate(positionOnScreen - positionInWindow)
+
+    private fun recordEditorTouch(gesture: String) {
+        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+        val output = ParcelFileDescriptor.AutoCloseInputStream(
+            automation.executeShellCommand("input touchscreen $gesture"),
+        ).bufferedReader().use { it.readText().trim() }
+        assertEquals("Android touchscreen input: $gesture", "", output)
+    }
+
+    private data class RecordEditViewport(
+        val viewport: Rect,
+        val button: Rect,
+        val visibleButton: Rect,
+        val imeVisible: Boolean,
+        val imeBottom: Int,
+        val windowFocused: Boolean,
+        val scroll: Float,
+        val maxScroll: Float,
+    ) {
+        val buttonVisible: Boolean get() = !visibleButton.isEmpty &&
+            visibleButton.width >= button.width - 1f && visibleButton.height >= button.height - 1f
     }
 
     @Test fun localRecordFromBookAndMapKeepTheFirstOwnerAcrossBackdateEditAndDelete() {
