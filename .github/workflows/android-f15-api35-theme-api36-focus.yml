@@ -1,0 +1,86 @@
+name: Android F-15 theme and focus diagnostics
+on:
+  push:
+    branches: [codex/f-15-api35-theme-api36-focus]
+permissions:
+  contents: read
+jobs:
+  diagnostic:
+    name: API ${{ matrix.api }} targeted instrumentation
+    if: ${{ github.event.created && github.run_attempt == 1 && !github.event.repository.private && github.actor == github.repository_owner }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - api: 35
+            test_count: 1
+            tests: |-
+              ru.gleb.readingjournal.SystemThemeTest#systemThemeTracksAndroidNightModeAndManualModeOverridesIt
+          - api: 36
+            test_count: 3
+            tests: |-
+              ru.gleb.readingjournal.AnalyticsFlowTest#dayEditUpdatesOnlyTheChosenSampleAndKeepsTheDayOpen
+              ru.gleb.readingjournal.BookFormsLayoutTest#saveStaysReachableWithTheRealImeAndLargeText
+              ru.gleb.readingjournal.OverviewEvidenceTest#bothScreensFitInActualAndroidConfigurationMatrix
+    env:
+      TARGET_API: ${{ matrix.api }}
+      TARGET_TEST_COUNT: ${{ matrix.test_count }}
+      TARGET_TESTS: ${{ matrix.tests }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Verify the source revision
+        run: |
+          mkdir -p targeted-evidence
+          git rev-parse HEAD HEAD:app > targeted-evidence/source.txt
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD:app)" = 9bc7051c7ff48452424bff0efb42f0beae553c8c
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: '17.0.21+9'
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
+        with:
+          cache-read-only: true
+      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
+        with:
+          cmdline-tools-version: '16111833'
+          packages: ''
+      - run: android --no-metrics --sdk="$ANDROID_HOME" sdk install platform-tools platforms/android-37.0 build-tools/36.0.0
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Run the selected methods on a fresh emulator
+        timeout-minutes: 32
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
+        with:
+          emulator-build: '16863232'
+          api-level: ${{ matrix.api }}
+          arch: x86_64
+          target: default
+          profile: pixel_2
+          disable-animations: false
+          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -camera-back none -no-metrics
+          script: python3 .github/scripts/f15_targeted_instrumentation.py run
+      - name: Verify exact JUnit membership
+        if: always()
+        run: python3 .github/scripts/f15_targeted_instrumentation.py verify
+      - name: Verify JUnit outcomes
+        if: always()
+        run: python3 .github/scripts/verify_test_results.py app/build/outputs/androidTest-results/connected/debug --minimum "$TARGET_TEST_COUNT"
+      - name: Upload JUnit and targeted diagnostics
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: f15-targeted-api-${{ matrix.api }}-${{ github.sha }}
+          path: |
+            targeted-evidence/
+            app/build/outputs/androidTest-results/connected/debug/**/TEST-*.xml
+          retention-days: 7
+          if-no-files-found: error
