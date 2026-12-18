@@ -23,7 +23,7 @@ android {
     }
     defaultConfig {
         applicationId = "ru.gleb.readingjournal"
-        minSdk = 26
+        minSdk = 34
         targetSdk = 37
         versionCode = 16
         versionName = "0.6.0-functional-integration"
@@ -46,7 +46,6 @@ room { schemaDirectory("$projectDir/schemas") }
 dependencies {
     implementation(libs.serialization.json)
     implementation(libs.room.runtime)
-    implementation(libs.exif)
     ksp(libs.room.compiler)
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)

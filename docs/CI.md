@@ -20,21 +20,21 @@
 
 Полный workflow всегда выполняет:
 
-| Проверка | Минимум UI-01 |
+| Проверка | Требования F-15 |
 |---|---|
 | Scope / docs / CI-script tests / git diff --check | Все обязательные |
 | Debug APK / lint / AndroidTest APK | Все, без отключений |
-| JVM | ≥3, 0 failures/errors/skips |
-| Compose API 26 | ≥10, полный suite, 0 failures/errors/skips |
-| Compose API 35 | ≥10, полный suite, 0 failures/errors/skips |
-| Compose API 36 | ≥10, полный suite, 0 failures/errors/skips |
+| JVM | ≥91, 0 failures/errors/skips |
+| Compose API 34 | ≥153, полный suite, 0 failures/errors/skips |
+| Compose API 35 | ≥153, полный suite, 0 failures/errors/skips |
+| Compose API 36 | ≥153, полный suite, 0 failures/errors/skips |
 | XML validator | Отсутствующие/нулевые/неконсистентные результаты — FAIL |
 | APK checksum | SHA-256 app-debug.apk, не ZIP |
 | Артефакты | APK/metadata/checksum, JUnit/lint, синтетические кадры и свежий instrumentation log; 30 дней |
 
 Приёмочный check **Full acceptance** существует только в полном workflow. В нём always-gate отвергает failure/cancelled/skipped/отсутствующий job. Это позволяет требовать отдельный check на main: быстрый запуск его не создаёт и не подменяет. Полный suite не фильтруется по классам и не повторяет assertions ради зелёного результата.
 
-Пороги и API находятся в .github/ci-policy.json. Они не могут уменьшаться относительно base и ниже 3/10/API 26/35/36. Для следующей разрешённой задачи обновляются task/scope и минимумы по её требованиям. Путь в разрешённой области сам по себе не доказывает отсутствие новой продуктовой функции: review владельца обязателен.
+Пороги и API находятся в `.github/ci-policy.json`. Число тестов не может уменьшаться относительно base или опускаться ниже исторического минимума UI-01 (3 JVM и 10 Compose). Обязательные API — 34, 35 и 36. API 34 заменяет API 26 в прежнем base по [решению о минимальной версии Android](decisions/adr/ADR-02-platform-stack.md). Все остальные API из base остаются обязательными. Для следующей разрешённой задачи обновляются task/scope и минимумы по её требованиям. Путь в разрешённой области сам по себе не доказывает отсутствие новой продуктовой функции: review владельца обязателен.
 
 ## Экономия и безопасность
 

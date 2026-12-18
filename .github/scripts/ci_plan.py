@@ -8,6 +8,7 @@ import subprocess
 
 ROOT_DOCS = {'README.md', 'AGENTS.md', 'PRD.md', 'ARCHITECTURE.md',
              'UI_DESIGN_SPEC.md', 'IMPLEMENTATION_PLAN.md', 'TEST_PLAN.md'}
+MIN_COMPOSE_API = 34
 
 
 def documentation_only(paths):
@@ -25,9 +26,12 @@ def validate_policy(policy, previous=None):
         if previous and value < previous[field]:
             raise ValueError(f'{field} must not decrease')
     apis = policy.get('compose_apis', [])
-    if not apis or any(type(x) is not int for x in apis) or len(apis) != len(set(apis)):
+    if (not apis or any(type(api) is not int or api < MIN_COMPOSE_API for api in apis)
+            or len(apis) != len(set(apis))):
         raise ValueError('Invalid API matrix')
-    required = {26, 35, 36} | set(previous['compose_apis'] if previous else [])
+    previous_apis = set(previous['compose_apis']) if previous else set()
+    # API 34 replaces API 26 for the Reading Journal's Android 14 minimum.
+    required = {MIN_COMPOSE_API, 35, 36} | (previous_apis - {26})
     if not required <= set(apis):
         raise ValueError('Required API removed')
     if not policy.get('task') or not policy.get('allowed_prefixes') or not policy.get('allowed_files'):

@@ -18,7 +18,7 @@
 
 ## 1. Уровни, среда и gates
 
-JVM — чистые правила и независимые оракулы диапазонов/дедупликации/дат/серий/XP; Room instrumented — реальные FK/unique/гонки/rollback/миграции; Compose — контракт/семантика/навигация/состояния; screenshot — обе темы/дизайн; Android integration — Activity/SAF/файлы/upgrade; A55 — реальная ручная приёмка. CI инфраструктура, пороги и матрица **API 26/35/36** неизменны, актуальные команды README, правила docs/CI.md. Quick документации не заменяет Full acceptance будущей реализации.
+JVM — чистые правила и независимые оракулы диапазонов/дедупликации/дат/серий/XP; Room instrumented — реальные FK/unique/гонки/rollback/миграции; Compose — контракт/семантика/навигация/состояния; screenshot — обе темы/дизайн; Android integration — Activity/SAF/файлы/upgrade; A55 — реальная ручная приёмка. Будущая матрица **API 34/35/36**, действующие пороги — [CI](docs/CI.md), команды — [README](README.md). Каждый результат относится к конкретной версии ОС и SHA сборки. Quick документации не заменяет Full acceptance будущей реализации.
 
 Fixed Clock/ZoneProvider; UTC/Asia/Yekaterinburg/Europe/Berlin, полночь, DST29.03/25.10.2026, 29.02.2024, границы недели/месяца/года. Только синтетические БД/книги/копии, фиксированный seed/locale/fontScale/плотность/источник SHA. Независимый expected не вызывает production calculator. Для UI пусто/много/0/историческое неизвестное/ошибка/успех/keyboard/scroll, обе темы и системная смена; fontScale1.0/1.3/1.5/2.0, поворот, reduced motion/TalkBack. Preview/эмулятор не заменяют A55.
 
