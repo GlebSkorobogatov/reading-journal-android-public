@@ -2,7 +2,6 @@ package ru.gleb.readingjournal
 
 import android.content.ClipboardManager
 import android.content.Context
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.*
@@ -13,7 +12,12 @@ import org.junit.Test
 import ru.gleb.readingjournal.testing.FixtureActivity
 
 class NotesFlowTest {
-    init { FixtureActivity.render = { ru.gleb.readingjournal.app.JournalApp() } }
+    private val reviewTrace = ReviewTapTrace("book", observesMotionEvents = true)
+    init {
+        FixtureActivity.render = {
+            reviewTrace.ObserveFixture { ru.gleb.readingjournal.app.JournalApp() }
+        }
+    }
     @get:Rule val rule = createAndroidComposeRule<FixtureActivity>()
 
     @Test fun bookSearchFilterOrderAndExpansionUseTheSameFeed() {
@@ -125,14 +129,15 @@ class NotesFlowTest {
     }
 
     @Test fun bookReviewEditsTheSameCycleAndStarsHaveBothHalves() {
+        val decor = rule.activity.window.decorView
         openAtlas()
         create("review")
         node("note-editor-page").assertDoesNotExist()
         node("note-editor-text").performTextInput("Отзыв второго цикла")
-        star(1, .25f, 1)
-        star(1, .75f, 2)
-        star(5, .25f, 9)
-        star(5, .75f, 10)
+        star(decor, 1, .25f, 1)
+        star(decor, 1, .75f, 2)
+        star(decor, 5, .25f, 9)
+        star(decor, 5, .75f, 10)
         node("note-save").performClick()
         create("review")
         assertEditText("note-editor-text", "Отзыв второго цикла")
@@ -146,7 +151,7 @@ class NotesFlowTest {
         create("review")
         assertEditText("note-editor-text", "")
         node("note-editor-text").performTextInput("Отзыв первого цикла")
-        star(2, .25f, 3)
+        star(decor, 2, .25f, 3)
         node("note-save").performClick()
         notes.performScrollToNode(hasTestTag("note-text-atlas:REVIEW:atlas-2"))
         node("note-text-atlas:REVIEW:atlas-2").assertTextContains("Отзыв второго цикла")
@@ -207,8 +212,7 @@ class NotesFlowTest {
         assertEquals(text, value.text)
     }
 
-    private fun star(star: Int, x: Float, points: Int) {
-        node("note-star-$star").performScrollTo().performTouchInput { click(Offset(width * x, height * .5f)) }
-        node("note-rating-value").assertTextEquals("$points из 10")
+    private fun star(decor: android.view.View, star: Int, x: Float, points: Int) {
+        reviewTrace.rate(decor, node("note-star-$star"), node("note-rating-value"), star, x, points)
     }
 }

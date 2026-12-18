@@ -795,12 +795,11 @@ class LocalLibraryFlowTest {
     }
 
     @Test fun localReviewUsesSelectedCycleAndLibraryKeepsLatestRatedCycle() {
+        val trace = ReviewTapTrace("local_library")
+        val decor = rule.activity.window.decorView
         openLocalNotes()
         fun rate(star: Int, fraction: Float, points: Int) {
-            tag("note-star-$star").performScrollTo().performTouchInput {
-                click(androidx.compose.ui.geometry.Offset(width * fraction, height * .5f))
-            }
-            tag("note-rating-value").assertTextEquals("$points из 10")
+            trace.rate(decor, tag("note-star-$star"), tag("note-rating-value"), star, fraction, points)
         }
         tag("note-create-review").performClick()
         tag("note-editor-page").assertDoesNotExist()
