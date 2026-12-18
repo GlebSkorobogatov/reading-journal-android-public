@@ -1,0 +1,99 @@
+name: Android F-15 BookTabs API 34
+on:
+  push:
+    branches: [codex/f-15-book-tabs-api34]
+permissions:
+  contents: read
+jobs:
+  api34:
+    name: API 34 targeted instrumentation
+    if: ${{ github.event.created && github.run_attempt == '1' && !github.event.repository.private && github.actor == github.repository_owner }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      TARGETED_TESTS: |-
+        ru.gleb.readingjournal.BookScreenTest#rotationAndFontScalesKeepTheBookAndTheFullTabLabels
+        ru.gleb.readingjournal.NotesFlowTest#bookReviewEditsTheSameCycleAndStarsHaveBothHalves
+        ru.gleb.readingjournal.OverviewEvidenceTest#currentBookActionsAndConfirmedPagesInBothThemesAndLargeSystemFont
+        ru.gleb.readingjournal.BookPresentationTest#tabsRecoverFromZeroWidthAndSubDpSectors
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Record source SHA
+        run: |
+          mkdir -p api34-evidence
+          git rev-parse HEAD > api34-evidence/source-sha.txt
+          test "$(<api34-evidence/source-sha.txt)" = "$GITHUB_SHA"
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: '17.0.21+9'
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
+        with:
+          cache-read-only: true
+      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
+        with:
+          cmdline-tools-version: '16111833'
+          packages: ''
+      - run: android --no-metrics --sdk="$ANDROID_HOME" sdk install platform-tools platforms/android-37.1 build-tools/36.0.0
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Run the four instrumentation methods
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
+        with:
+          emulator-build: '16863232'
+          api-level: 34
+          arch: x86_64
+          target: default
+          profile: pixel_2
+          disable-animations: false
+          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -camera-back none -no-metrics
+          script: |
+            adb shell getprop ro.build.version.sdk | tr -d '\r' > api34-evidence/api-level.txt
+            grep -Fxq 34 api34-evidence/api-level.txt
+            adb shell getprop ro.build.fingerprint > api34-evidence/fingerprint.txt
+            python3 .github/scripts/run_android_instrumentation.py ./gradlew :app:connectedDebugAndroidTest --console=plain -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true -Pandroid.testInstrumentationRunnerArguments.class="$(printf '%s\n' "$TARGETED_TESTS" | paste -sd, -)"
+      - name: Verify the exact set of JUnit methods
+        if: always()
+        run: |
+          python3 - <<'PY'
+          from collections import Counter
+          import os
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+
+          expected = Counter(os.environ["TARGETED_TESTS"].splitlines())
+          results = Path("app/build/outputs/androidTest-results/connected/debug")
+          observed = Counter()
+          for report in sorted(results.rglob("TEST-*.xml")):
+              for case in ET.parse(report).iter("testcase"):
+                  method = f"{case.get('classname')}#{case.get('name')}"
+                  observed[method] += 1
+                  issues = [tag for tag in ("failure", "error", "skipped") if case.find(tag) is not None]
+                  print(method, ", ".join(issues) or "pass")
+          if len(expected) != 4 or expected.total() != 4 or expected != observed:
+              raise SystemExit(f"Expected each of four methods once. Missing: {expected - observed}. Unexpected or duplicated: {observed - expected}.")
+          print("Exactly four requested JUnit methods recorded.")
+          PY
+      - name: Verify JUnit outcomes
+        if: always()
+        run: python3 .github/scripts/verify_test_results.py app/build/outputs/androidTest-results/connected/debug --minimum 4 --diagnostic-log app/build/connected-debug.log
+      - name: Upload targeted evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: book-tabs-api34-${{ github.sha }}
+          path: |
+            api34-evidence/
+            app/build/reports/androidTests/
+            app/build/outputs/androidTest-results/
+            app/build/emulator-screenshots/
+            app/build/android-diagnostics/
+            app/build/connected-debug.log
+          retention-days: 7
+          if-no-files-found: error
