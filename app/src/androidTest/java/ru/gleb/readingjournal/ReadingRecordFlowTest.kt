@@ -4,6 +4,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.lifecycle.ViewModelProvider
 import androidx.test.espresso.Espresso.pressBack
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import java.time.LocalDate
@@ -11,7 +12,12 @@ import java.time.format.DateTimeFormatter
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import ru.gleb.readingjournal.demo.AnalyticsDemo
+import ru.gleb.readingjournal.demo.ReadingDemoViewModel
 import ru.gleb.readingjournal.testing.FixtureActivity
+import ru.gleb.readingjournal.ui.forms.readingCycles
+import ru.gleb.readingjournal.ui.library.LibraryViewModel
+import ru.gleb.readingjournal.ui.overview.BookId
 
 @RunWith(AndroidJUnit4::class)
 class ReadingRecordFlowTest {
@@ -47,7 +53,12 @@ class ReadingRecordFlowTest {
         node("reading-map-19-21").assertIsDisplayed()
     }
 
-    @Test fun mapAddEditAndDeleteUpdateTheSameHistoryWithConfirmation() {
+    @Test fun mapAddEditAndDeleteUpdateTheSameHistoryWithConfirmation() = Api35FlowEvidence(rule, "fixture-map").run {
+        fun <T> tracedSave(step: String, verify: () -> T): T {
+            val control = node("save-reading-record").performScrollTo()
+            return observe(step, "save-reading-record", ::fixtureAtlasHistory,
+                action = { control.performClick() }, verify = verify)
+        }
         openHome("open-atlas")
         inReading("book-reading-map").performClick()
         node("reading-map-1-32").assertIsDisplayed()
@@ -57,17 +68,20 @@ class ReadingRecordFlowTest {
         node("reading-record-page").assertDoesNotExist()
         set("reading-record-first", "35")
         set("reading-record-last", "30")
-        click("save-reading-record")
-        text("Последняя страница должна быть не раньше первой").assertExists()
+        tracedSave("invalid-range") {
+            text("Последняя страница должна быть не раньше первой").assertExists()
+        }
         set("reading-record-last", "44")
-        click("save-reading-record")
-        text("Этот диапазон уже подтверждён").assertExists()
+        tracedSave("covered-range") {
+            text("Этот диапазон уже подтверждён").assertExists()
+        }
 
         set("reading-record-first", "30")
         set("reading-record-last", "35")
         set("reading-record-date", "18.05.2020")
-        click("save-reading-record")
-        node("reading-map-30-200").assertIsDisplayed()
+        tracedSave("add-range") {
+            node("reading-map-30-200").assertIsDisplayed()
+        }
         back()
 
         inReading("book-history-2020-05-18").performClick()
@@ -79,8 +93,7 @@ class ReadingRecordFlowTest {
         set("reading-record-date", "19.05.2020")
         set("reading-record-first", "20")
         set("reading-record-last", "32")
-        click("save-reading-record")
-        inReading("book-history-2020-05-19").performClick()
+        tracedSave("edit-range") { inReading("book-history-2020-05-19") }.performClick()
         node("reading-record-detail-range").assertTextEquals("Страницы 20–32").assertIsDisplayed()
         click("delete-reading-record")
         text("Отмена").performClick()
@@ -94,6 +107,22 @@ class ReadingRecordFlowTest {
         back()
         inReading("book-history-2026-11-18").assertIsDisplayed()
         node("book-history-2020-05-19").assertDoesNotExist()
+    }
+
+    private fun fixtureAtlasHistory(): String {
+        val activity = rule.activity
+        return rule.runOnUiThread {
+            val models = ViewModelProvider(activity)
+            val demo = models[ReadingDemoViewModel::class.java].state.value
+            val library = models[LibraryViewModel::class.java].state.value
+            val atlas = AnalyticsDemo.edition(demo, library, BookId("atlas")) ?: return@runOnUiThread "fixture atlas absent"
+            val records = atlas.readingCycles().flatMap { cycle ->
+                cycle.history.filter { it.date.year == 2020 }.map { entry ->
+                    "date=${entry.date} pages=${entry.range.first}–${entry.range.last}"
+                }
+            }
+            "fixture atlas 2020 history=$records"
+        }
     }
 
     @Test fun exactPickerAndDraftSurviveActivityRecreationAndBackDiscardsDraft() {

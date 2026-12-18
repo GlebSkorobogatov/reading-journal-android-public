@@ -26,6 +26,7 @@ import ru.gleb.readingjournal.app.MainActivity
 import ru.gleb.readingjournal.ui.book.recordDateInput
 import ru.gleb.readingjournal.ui.forms.dateLabel
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import ru.gleb.readingjournal.data.local.JournalDatabase
 import ru.gleb.readingjournal.data.backup.backupSnapshot
 import ru.gleb.readingjournal.data.repository.RoomJournal
@@ -528,7 +529,7 @@ class LocalLibraryFlowTest {
         tag("journal-zone-state").performScrollTo().assertTextEquals("Закреплён")
     }
 
-    @Test fun xpFromTheLauncherFollowsTodayEditAndDeletionWithoutReplayingNotices() {
+    @Test fun xpFromTheLauncherFollowsTodayEditAndDeletionWithoutReplayingNotices() = Api35FlowEvidence(rule, "launcher-xp").run {
         startLocal()
         add()
         clickRecordControl("form-save")
@@ -553,11 +554,19 @@ class LocalLibraryFlowTest {
             button("Библиотека").performClick()
             openBook()
         }
+        fun tracedSave(step: String, notice: () -> Unit) {
+            val control = tag("save-reading-record").performScrollTo()
+            observe(step, "save-reading-record", ::syntheticRoomState, action = { control.performClick() }) {
+                await(hasTestTag("book-content-reading"))
+                notice()
+            }
+        }
         openBook()
         inReading("record-book-cycle").performClick()
         fill("reading-record-page", "280")
-        saveReading("book-content-reading")
-        tag("achievement-notice").assertTextEquals("Страница за страницей · I · +25 XP")
+        tracedSave("add-280") {
+            tag("achievement-notice").assertTextEquals("Страница за страницей · I · +25 XP")
+        }
         rule.activityRule.scenario.recreate()
         await(hasTestTag("book-content-reading"))
         tag("achievement-notice").assertDoesNotExist()
@@ -572,8 +581,7 @@ class LocalLibraryFlowTest {
             inReading("book-history-$today").performClick()
             clickRecordControl("edit-reading-record")
             fill("reading-record-last", last)
-            saveReading("book-content-reading")
-            tag("achievement-notice").assertDoesNotExist()
+            tracedSave("edit-$last") { tag("achievement-notice").assertDoesNotExist() }
         }
         edit("279")
         overview("99")
@@ -794,26 +802,37 @@ class LocalLibraryFlowTest {
         rule.onNodeWithText(body).assertDoesNotExist()
     }
 
-    @Test fun localReviewUsesSelectedCycleAndLibraryKeepsLatestRatedCycle() {
+    @Test fun localReviewUsesSelectedCycleAndLibraryKeepsLatestRatedCycle() = Api35FlowEvidence(rule, "launcher-review").run {
         openLocalNotes()
         fun rate(star: Int, fraction: Float, points: Int) {
-            tag("note-star-$star").performScrollTo().performTouchInput {
-                click(androidx.compose.ui.geometry.Offset(width * fraction, height * .5f))
+            val control = "note-star-$star"
+            val interaction = tag(control).performScrollTo()
+            val step = "set-rating-$points"
+            observe(step, control, action = {
+                interaction.performTouchInput {
+                    val point = androidx.compose.ui.geometry.Offset(width * fraction, height * .5f)
+                    requested(step, point.x, point.y, width, height)
+                    click(point)
+                }
+            }) {
+                tag("note-rating-value").assertTextEquals("$points из 10")
             }
-            tag("note-rating-value").assertTextEquals("$points из 10")
+        }
+        fun tracedSave(points: Int) {
+            observe("save-rating-$points", "note-save", ::syntheticRoomState, action = ::saveNote) {}
         }
         tag("note-create-review").performClick()
         tag("note-editor-page").assertDoesNotExist()
         fill("note-editor-text", "Первое чтение")
         rate(1, .25f, 1)
         rate(5, .75f, 10)
-        saveNote()
+        tracedSave(10)
         tag("note-create-review").performClick()
         editorText("note-editor-text", "Первое чтение")
         tag("note-rating-value").assertTextEquals("10 из 10")
         fill("note-editor-text", "Перечитать весной")
         rate(5, .25f, 9)
-        saveNote()
+        tracedSave(9)
         tag("book-tab-statistics").performClick()
         tag("book-tab-statistics").assertIsSelected()
         tag("book-content-statistics").performScrollToNode(hasText("Отзыв · Перечитать весной"))
@@ -845,6 +864,36 @@ class LocalLibraryFlowTest {
         tag("book-back").performClick()
         tag("library-scroll").performScrollToNode(hasText("☆ 4,5"))
         rule.onNodeWithText("☆ 4,5").assertExists()
+    }
+
+    private fun syntheticRoomState(): String {
+        if (!context.getDatabasePath("journal.db").exists()) return "Room database absent"
+        val db = JournalDatabase.open(context)
+        return try {
+            runBlocking {
+                withTimeout(2_000) {
+                    val dao = db.journal()
+                    val before = dao.version()
+                    val book = dao.books().singleOrNull()?.book
+                    if (book?.title != "Тихий меридиан" || book.author != "Тестовый автор") {
+                        return@withTimeout "Room snapshot suppressed (synthetic book guard)"
+                    }
+                    val cycles = dao.allCycles().filter { it.cycle.bookId == book.id }.map { row ->
+                        val cycle = row.cycle
+                        val records = dao.records(cycle.id).map { record ->
+                            val input = record.input
+                            "order=${record.savedOrder} date=${input.readingDate} pages=${input.rangeStart}–${input.rangeEnd}"
+                        }
+                        "cycle=${cycle.ordinal} revision=${row.revision} rating=${cycle.rating} " +
+                            "reviewPresent=${dao.review(cycle.id) != null} records=$records"
+                    }
+                    val after = dao.version()
+                    "Room revision=${before.revision}→${after.revision} stable=${before == after} $cycles"
+                }
+            }
+        } finally {
+            db.close()
+        }
     }
 
     @Test fun archivedMapAndVolumeWizardRequireReviewAndConfirmation() {
