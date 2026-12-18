@@ -1,7 +1,6 @@
 [versions]
 serialization = "1.13.0"
 room = "2.8.5"
-exif = "1.4.2"
 ksp = "2.3.16"
 agp = "9.5.3"
 kotlin = "2.5.0"
@@ -15,7 +14,6 @@ espresso = "3.7.0"
 
 [libraries]
 serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "serialization" }
-exif = { module = "androidx.exifinterface:exifinterface", version.ref = "exif" }
 room-runtime = { module = "androidx.room:room-runtime", version.ref = "room" }
 room-compiler = { module = "androidx.room:room-compiler", version.ref = "room" }
 kotlin-gradle-plugin = { module = "org.jetbrains.kotlin:kotlin-gradle-plugin", version.ref = "kotlin" }

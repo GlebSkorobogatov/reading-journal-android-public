@@ -61,6 +61,18 @@ class Decisions(unittest.TestCase):
             with self.subTest(key=key), self.assertRaises(ValueError):
                 ci.validate_policy(POLICY, previous)
 
+    def test_api_34_replaces_26_and_preserves_other_base_apis(self):
+        previous = {**POLICY, 'compose_apis': [26, 35, 36]}
+        ci.validate_policy(POLICY, previous)
+
+        for apis in ([26, 34, 35, 36], [34, 36], [34, 35]):
+            with self.subTest(apis=apis), self.assertRaises(ValueError):
+                ci.validate_policy({**POLICY, 'compose_apis': apis}, previous)
+
+        extended = {**POLICY, 'compose_apis': [34, 35, 36, 37]}
+        with self.assertRaisesRegex(ValueError, 'Required API removed'):
+            ci.validate_policy(POLICY, extended)
+
     def test_full_gate_rejects_skips_failures_cancellation_and_missing_jobs(self):
         success = {k: {'result': 'success'} for k in ['checks', 'build', 'compose']}
         gate.verify(success)

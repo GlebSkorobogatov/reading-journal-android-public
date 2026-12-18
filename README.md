@@ -32,27 +32,29 @@
 
 ## Сборка
 
-Один модуль `:app`, JDK 17.0.21+9, Gradle Wrapper 9.9.2, AGP 9.5.3, Kotlin/compiler 2.5.0, Compose BOM 2026.12.00, Lifecycle 2.11.1. SDK platform 37.1, Build Tools 36.0.0, platform-tools; minSdk 26, compileSdk 37.1, targetSdk 37. Обновление AGP до 9.5.3 для UI-02 описано в [отчёте UI-02](docs/acceptance/UI-02.md). Четыре версии и необходимое, отдельно разрешённое владельцем повышение compileSdk — технический [FIX-01](docs/acceptance/FIX-01.md), без изменения интерфейсного кода; исходный стек UI-01 и его ограничения — [ADR-10](docs/decisions/adr/ADR-10-ui01-toolchain-and-shell.md). Установить SDK штатными инструментами Android, указать его локально через `ANDROID_HOME` или некоммитимый `local.properties`.
+Для установки «Читательского дневника» требуется Android 14 (API 34) или новее. Верхний SDK установки не задан. [Решение о совместимости](docs/decisions/adr/ADR-02-platform-stack.md).
+
+Один модуль `:app`, JDK 17.0.21+9, Gradle Wrapper 9.9.2, AGP 9.5.3, Kotlin/compiler 2.5.0, Compose BOM 2026.12.00, Lifecycle 2.11.1. SDK platform 37.1, Build Tools 36.0.0, platform-tools. minSdk 34, compileSdk 37.1, targetSdk 37. Обновление AGP до 9.5.3 для UI-02 описано в [отчёте UI-02](docs/acceptance/UI-02.md). Четыре версии и необходимое, отдельно разрешённое владельцем повышение compileSdk — технический [FIX-01](docs/acceptance/FIX-01.md), без изменения интерфейсного кода; исходный стек UI-01 и его ограничения — [ADR-10](docs/decisions/adr/ADR-10-ui01-toolchain-and-shell.md). Установить SDK штатными инструментами Android, указать его локально через `ANDROID_HOME` или некоммитимый `local.properties`.
 
 ```sh
 ./gradlew :app:assembleDebug :app:lintDebug :app:testDebugUnitTest :app:assembleDebugAndroidTest
-python3 .github/scripts/verify_test_results.py app/build/test-results/testDebugUnitTest --minimum 84
+python3 .github/scripts/verify_test_results.py app/build/test-results/testDebugUnitTest --minimum 91
 python3 .github/scripts/verify_docs.py
 python3 -m unittest discover -s .github/scripts -p 'test_*.py' -v
 git diff --check
 ```
 
-Полный instrumentation suite, на отдельном синтетическом эмуляторе каждой API 26/35/36:
+Полный instrumentation suite запускается на отдельном эмуляторе с синтетическими данными для каждого API 34, 35 и 36.
 
 ```sh
 ./gradlew :app:connectedDebugAndroidTest -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true
-python3 .github/scripts/verify_test_results.py app/build/outputs/androidTest-results/connected/debug --minimum 138
+python3 .github/scripts/verify_test_results.py app/build/outputs/androidTest-results/connected/debug --minimum 153
 ```
 
 Файл debug APK — `app/build/outputs/apk/debug/app-debug.apk`. applicationId `ru.gleb.readingjournal`, versionName **0.6.0-functional-integration**, versionCode **16**. История принятых сборок хранится в отчётах этапов. Для Windows использовать `gradlew.bat` и Python 3.12+. Debug и release открывают локальную библиотеку. Инструментальные тесты используют отдельный APK и требуют изолированного профиля без данных.
 
 ## CI и приёмка
 
-[Правила CI](docs/CI.md) описывают Quick, Full Android, API 26/35/36, XML validator и Full acceptance. Минимумы UI-05 — 84 JVM и 138 Compose на каждом API. Полный suite запускается без фильтров. [SHA256SUMS.txt](docs/SHA256SUMS.txt) соответствует этой редакции документов.
+[Правила CI](docs/CI.md) описывают Quick, Full Android, API 34/35/36, XML validator и Full acceptance. Действующие минимумы F-15 — 91 JVM и 153 Compose на каждом API. Полный suite запускается без фильтров. [SHA256SUMS.txt](docs/SHA256SUMS.txt) соответствует этой редакции документов.
 
 Ручная приёмка UI-05 выполняется владельцем на Samsung Galaxy A55. Исторические результаты сохранены в отчётах [UI-01](docs/acceptance/UI-01.md), [A55](docs/acceptance/UI-01-GALAXY-A55.md) и [REV-01](docs/acceptance/REV-01.md).
