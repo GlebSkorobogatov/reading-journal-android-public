@@ -226,8 +226,8 @@ class BookScreenTest {
             assertTrue(bounds("book-tab-indicator").left > firstIndicator)
             tab("notes").performTouchInput { click(center) }
             rule.mainClock.advanceTimeBy(900)
-            tab("notes").assertIsSelected()
-            rule.onNodeWithText("Записей пока нет").assertIsDisplayed()
+            assertPagerPage("notes")
+            showEmptyPage("notes", "Записей пока нет")
 
             node("book-header").performTouchInput {
                 down(Offset(width * .35f, height * .6f))
@@ -239,11 +239,36 @@ class BookScreenTest {
             tab("notes").performTouchInput { click(center) }
             tab("reading").performTouchInput { click(center) }
             rule.mainClock.advanceTimeBy(900)
-            tab("reading").assertIsSelected()
-            node("book-content-reading").performScrollToNode(hasText("Записей чтения пока нет"))
-        rule.onNodeWithText("Записей чтения пока нет").assertIsDisplayed()
+            assertPagerPage("reading")
+            showEmptyPage("reading", "Записей чтения пока нет")
         } finally {
             rule.mainClock.autoAdvance = true
+        }
+    }
+
+    private fun assertPagerPage(page: String) {
+        node("book-details-coast").assertIsDisplayed()
+        tab(page).assertIsSelected()
+        node("book-content-$page").assertIsDisplayed()
+        val pager = bounds("book-pager")
+        val content = bounds("book-content-$page")
+        assertEquals("$page page left edge", pager.left, content.left, 1f)
+        assertEquals("$page page right edge", pager.right, content.right, 1f)
+        val scroll = node("book-content-$page").fetchSemanticsNode()
+            .config[SemanticsProperties.VerticalScrollAxisRange]
+        assertEquals("$page starts at the top after horizontal gestures", 0f, scroll.value(), 1f)
+    }
+
+    private fun showEmptyPage(page: String, message: String) {
+        val content = "book-content-$page"
+        val empty = hasText(message)
+        // Lazy items below the viewport need scrolling after verifying the pager's placement.
+        rule.mainClock.autoAdvance = true
+        try {
+            node(content).performScrollToNode(empty)
+            rule.onNode(empty and hasAnyAncestor(hasTestTag(content))).assertIsDisplayed()
+        } finally {
+            rule.mainClock.autoAdvance = false
         }
     }
 

@@ -190,7 +190,18 @@ class BookFormsTest {
         tag("library-count").assertTextEquals("25 книг")
         openBook("demo-1")
         tag("book-progress-label").assertTextEquals("180 из 500 стр. — 36%")
-        text("Записей чтения пока нет").assertExists()
+        tag("book-tab-reading").assertIsSelected()
+        val reading = tag("book-content-reading")
+        val emptyHistory = hasText("Записей чтения пока нет")
+        reading.performScrollToNode(emptyHistory)
+        rule.onNode(emptyHistory and hasAnyAncestor(hasTestTag("book-content-reading"))).assertIsDisplayed()
+        reading.performScrollToNode(hasTestTag("book-reading-map"))
+        tag("book-reading-map").assertIsDisplayed().performClick()
+        tag("reading-map-confirmed").performScrollTo().assertIsDisplayed()
+            .assertTextEquals("Подтверждённые страницы по карте · 0")
+        tag("reading-map-mark").assertDoesNotExist()
+        back()
+        tag("book-details-demo-1").assertIsDisplayed()
         tag("book-information").performClick()
         for (label in listOf("Голоса воды", "Ада Мостова", "Оба формата", "Белые реки", "0-306-40615-X",
             "Август 2020 г.", "2021 г.")) text(label).assertExists()
@@ -322,14 +333,22 @@ class BookFormsTest {
             assertEquals(number, value(id))
             dismissKeyboard()
         }
-        for ((key, number) in listOf("anchor" to "300", "first" to "360", "second" to "390", "range" to "350")) {
-            tap("conflict-edit-$key")
-            correct("conflict-value-$key", number)
+        fun openAndCorrect(key: String, conflict: String, number: String) {
+            // Exercise the named correction action while IME/viewport changes can still move touch targets.
+            tag("conflict-edit-$key").performScrollTo().assertIsDisplayed()
+                .assertContentDescriptionEquals("Исправить · $conflict")
+                .performSemanticsAction(SemanticsActions.OnClick) { click -> assertTrue(click()) }
+            val field = "conflict-value-$key"
+            tag(field).assert(hasSetTextAction())
+            correct(field, number)
         }
+        openAndCorrect("anchor", "Цикл 1 · Начальная опора", "300")
+        openAndCorrect("first", "Цикл 1 · Достигнутый рубеж", "360")
+        openAndCorrect("second", "Цикл 2 · Достигнутый рубеж", "390")
+        openAndCorrect("range", "Цикл 2 · Диапазон чтения", "350")
         correct("conflict-end-range", "300")
         tap("conflict-remove-note")
-        tap("conflict-edit-quote")
-        correct("conflict-value-quote", "380")
+        openAndCorrect("quote", "Цитата · Страница", "380")
         tag("conflict-review").assertIsNotEnabled()
         correct("conflict-end-range", "390")
         tag("conflict-review").assertIsEnabled()
