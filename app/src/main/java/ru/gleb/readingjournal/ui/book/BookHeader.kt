@@ -252,7 +252,7 @@ internal fun BookTabs(position: () -> Float, selected: Int, onSelect: (Int) -> U
         val to = (from + 1).coerceAtMost(BookTab.entries.lastIndex)
         val width = with(LocalDensity.current) {
             lerp(labelWidths[from].intValue, labelWidths[to].intValue, p - from).toDp()
-        }.coerceIn(1.dp, sector)
+        }.coerceAtLeast(1.dp).coerceAtMost(sector)
         Box(Modifier.align(Alignment.BottomStart).offset(x = sector * (p + .5f) - width / 2)
             .size(width, Metric.indicatorHeight).background(colors.accent).testTag("book-tab-indicator"))
     }
