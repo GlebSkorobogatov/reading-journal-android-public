@@ -31,6 +31,13 @@ CASES = {
         RESTORE,
         f'{PACKAGE}.LocalLibraryFlowTest#xpFromTheLauncherFollowsTodayEditAndDeletionWithoutReplayingNotices',
     ),
+    '26-remaining': (
+        f'{PACKAGE}.BookScreenTest#rotationAndFontScalesKeepTheBookAndTheFullTabLabels',
+        f'{PACKAGE}.LocalLibraryFlowTest#localReviewUsesSelectedCycleAndLibraryKeepsLatestRatedCycle',
+        f'{PACKAGE}.PreviewRenderTest#previewContentAndThemeSurviveActivityRecreation',
+        f'{PACKAGE}.PreviousPagesIntegrationTest#previousRangeRequiresExplicitSaveOnTheOfferedEditionAndAnExactDay',
+        f'{PACKAGE}.ReadingRecordFlowTest#mapAddEditAndDeleteUpdateTheSameHistoryWithConfirmation',
+    ),
 }
 EVENT = re.compile(r'^\S+\s+\S+\s+(\d+)\s+\d+\s+I TestRunner:\s+(started|finished): (\w+)\(([\w.$]+)\)')
 
