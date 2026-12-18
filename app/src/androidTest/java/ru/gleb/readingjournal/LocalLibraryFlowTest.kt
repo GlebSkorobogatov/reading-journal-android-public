@@ -732,8 +732,8 @@ class LocalLibraryFlowTest {
         assertEquals(text, value)
     }
 
-    @Test fun localNotesSearchCopyDiscardAndConfirmedDeletionThroughLauncher() {
-        openLocalNotes()
+    @Test fun localNotesSearchCopyDiscardAndConfirmedDeletionThroughLauncher() = LibraryTestTrace("local-notes").use { trace ->
+        trace.step("open local notes") { openLocalNotes() }
         val body = "Первый абзац.\n\nВторой абзац."
         tag("note-create-note").performClick()
         editorText("note-editor-page", "")
@@ -765,33 +765,43 @@ class LocalLibraryFlowTest {
             rule.onNodeWithText(body).assertTextContains("Тихий меридиан", substring = true)
             button("Действия с записью").performScrollTo().performClick()
         }
-        menu()
-        tag("note-copy").performClick()
-        rule.runOnUiThread {
-            val clipboard = rule.activity.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-            assertEquals(body, clipboard.primaryClip?.getItemAt(0)?.text?.toString())
+        trace.step("copy note and verify clipboard") {
+            menu()
+            tag("note-copy").performClick()
+            rule.runOnUiThread {
+                val clipboard = rule.activity.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                assertEquals(body, clipboard.primaryClip?.getItemAt(0)?.text?.toString())
+            }
         }
         menu()
         tag("note-edit").performClick()
         fill("note-editor-text", "Не сохранять")
-        rule.activityRule.scenario.recreate()
-        editorText("note-editor-text", "Не сохранять")
-        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
-        rule.onNodeWithText("Продолжить редактирование").performClick()
-        editorText("note-editor-text", "Не сохранять")
-        tag("note-editor-back").performClick()
-        rule.onNodeWithText("Выйти без сохранения").performClick()
-        menu()
-        tag("note-delete").performClick()
-        rule.onNodeWithText("Отмена").performClick()
-        menu()
-        tag("note-delete").performClick()
-        rule.onNodeWithText("Удалить").performClick()
-        await(hasText("Записи не найдены"))
-        global.performScrollToIndex(0)
-        fill("notes-query", "синяя")
-        global.performScrollToNode(hasText("Синяя река"))
-        rule.onNodeWithText(body).assertDoesNotExist()
+        trace.step("recreate activity with the note draft") { rule.activityRule.scenario.recreate() }
+        trace.step("continue editing the restored draft") {
+            editorText("note-editor-text", "Не сохранять")
+            rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+            rule.onNodeWithText("Продолжить редактирование").performClick()
+            editorText("note-editor-text", "Не сохранять")
+        }
+        trace.step("discard the draft and cancel deletion") {
+            tag("note-editor-back").performClick()
+            rule.onNodeWithText("Выйти без сохранения").performClick()
+            menu()
+            tag("note-delete").performClick()
+            rule.onNodeWithText("Отмена").performClick()
+        }
+        trace.step("confirm deletion and wait for empty results") {
+            menu()
+            tag("note-delete").performClick()
+            rule.onNodeWithText("Удалить").performClick()
+            await(hasText("Записи не найдены"))
+        }
+        trace.step("replace the final search query") {
+            global.performScrollToIndex(0)
+            fill("notes-query", "синяя")
+        }
+        trace.step("scroll to the surviving quote") { global.performScrollToNode(hasText("Синяя река")) }
+        trace.step("verify the deleted note is absent") { rule.onNodeWithText(body).assertDoesNotExist() }
     }
 
     @Test fun localReviewUsesSelectedCycleAndLibraryKeepsLatestRatedCycle() {
