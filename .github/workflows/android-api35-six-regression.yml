@@ -1,0 +1,137 @@
+name: Android 15 Full #47 targeted regression
+on:
+  push:
+    branches: [codex/f15-api35-six-regression]
+    paths: [.github/workflows/android-api35-six-regression.yml]
+permissions:
+  contents: read
+jobs:
+  regression:
+    if: github.repository == 'GlebSkorobogatov/reading-journal-android-public'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      TARGET_TESTS: |
+        ru.gleb.readingjournal.LocalAnalyticsFlowTest#actualPeriodsAndCalendarEditUseOneRoomSnapshotThroughMainActivity
+        ru.gleb.readingjournal.LocalLibraryFlowTest#cycleActionsFromTheLauncherKeepTheArchiveAndApplyOnlyAfterConfirmation
+        ru.gleb.readingjournal.LocalLibraryFlowTest#localReviewUsesSelectedCycleAndLibraryKeepsLatestRatedCycle
+        ru.gleb.readingjournal.LocalLibraryFlowTest#archivedMapAndVolumeWizardRequireReviewAndConfirmation
+        ru.gleb.readingjournal.LocalLibraryFlowTest#xpFromTheLauncherFollowsTodayEditAndDeletionWithoutReplayingNotices
+        ru.gleb.readingjournal.ReadingRecordFlowTest#mapAddEditAndDeleteUpdateTheSameHistoryWithConfirmation
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: '17.0.21+9'
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
+        with:
+          cache-read-only: true
+      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
+        with:
+          cmdline-tools-version: '16111833'
+          packages: ''
+      - run: android --no-metrics --sdk="$ANDROID_HOME" sdk install platform-tools platforms/android-37.0 build-tools/36.0.0
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Run six selected methods on API 35
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
+        env:
+          REGRESSION_RUNNER: |
+            import os
+            from pathlib import Path
+            import subprocess
+
+            build = Path("app/build")
+            evidence = build / "android-diagnostics"
+            evidence.mkdir(parents=True, exist_ok=True)
+            devices = subprocess.check_output(("adb", "devices"), text=True, timeout=20)
+            (evidence / "devices.txt").write_text(devices)
+            attached = [row.split() for row in devices.splitlines()[1:] if row.strip()]
+            if len(attached) != 1 or not attached[0][0].startswith("emulator-") or attached[0][1:] != ["device"]:
+                raise SystemExit("Expected exactly one online emulator")
+
+            adb = ("adb", "-s", attached[0][0])
+            def read(*args):
+                return subprocess.check_output((*adb, *args), text=True, timeout=20).strip()
+
+            sdk = read("shell", "getprop", "ro.build.version.sdk")
+            boot = read("shell", "getprop", "sys.boot_completed")
+            size = read("shell", "wm", "size")
+            density = read("shell", "wm", "density")
+            fingerprint = read("shell", "getprop", "ro.build.fingerprint")
+            display = f"API {sdk}; boot_completed={boot}\n{size}\n{density}\n{fingerprint}\n"
+            (evidence / "display.txt").write_text(display)
+            print(display, flush=True)
+            if (sdk, boot, size, density) != ("35", "1", "Physical size: 1080x1920", "Physical density: 420"):
+                raise SystemExit("The emulator must match the API 35 Pixel 2 profile")
+
+            selectors = os.environ["TARGET_TESTS"].split()
+            if len(selectors) != 6 or len(set(selectors)) != 6:
+                raise SystemExit("Expected six distinct method selectors")
+            command = ("./gradlew", ":app:connectedDebugAndroidTest", "--console=plain",
+                       "-Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true",
+                       "-Pandroid.testInstrumentationRunnerArguments.class=" + ",".join(selectors))
+            with (build / "connected-debug.log").open("w", buffering=1) as log, subprocess.Popen(
+                command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+            ) as gradle:
+                for line in gradle.stdout:
+                    log.write(line)
+                    print(line, end="", flush=True)
+                status = gradle.wait()
+
+            if status:
+                for name, args in {
+                    "runner-failure.png": ("exec-out", "screencap", "-p"),
+                    "failure-logcat.txt": ("logcat", "-d", "-v", "threadtime", "-t", "3500"),
+                }.items():
+                    try:
+                        (evidence / name).write_bytes(subprocess.check_output((*adb, *args), timeout=20))
+                    except (OSError, subprocess.SubprocessError) as error:
+                        (evidence / f"{name}.unavailable.txt").write_text(f"{error}\n")
+            raise SystemExit(status)
+        with:
+          emulator-build: '16863232'
+          api-level: 35
+          arch: x86_64
+          target: default
+          profile: pixel_2
+          disable-animations: false
+          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -camera-back none -no-metrics
+          script: python3 -c "$REGRESSION_RUNNER"
+      - name: Verify exact JUnit membership and results
+        if: always()
+        run: |
+          results=app/build/outputs/androidTest-results/connected/debug
+          python3 - "$results" <<'PY'
+          from collections import Counter
+          import os
+          from pathlib import Path
+          import sys
+          import xml.etree.ElementTree as ET
+
+          expected = Counter(os.environ["TARGET_TESTS"].split())
+          actual = Counter(f"{case.get('classname')}#{case.get('name')}"
+                           for path in Path(sys.argv[1]).rglob("TEST-*.xml")
+                           for case in ET.parse(path).getroot().iter("testcase"))
+          if len(expected) != 6 or expected.total() != 6 or actual != expected:
+              raise SystemExit(f"JUnit membership mismatch: missing={dict(expected - actual)}, extra={dict(actual - expected)}")
+          print("JUnit membership verified: the six requested methods ran exactly once each")
+          PY
+          python3 .github/scripts/verify_test_results.py "$results" --minimum 6 --diagnostic-log app/build/connected-debug.log
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: android-api35-six-regression-reports
+          path: |
+            app/build/reports/androidTests/
+            app/build/outputs/androidTest-results/
+            app/build/android-diagnostics/
+            app/build/connected-debug.log
+          retention-days: 7
+          if-no-files-found: error
