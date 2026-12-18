@@ -1,0 +1,107 @@
+name: F-15 Android 14 regression
+on:
+  push:
+    branches: [codex/f15-api34-regression]
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  instrumentation:
+    name: Android 14 / API 34 / 268 methods
+    if: >-
+      github.event_name == 'push' && github.event.created && github.run_attempt == 1 &&
+      github.ref == 'refs/heads/codex/f15-api34-regression' &&
+      github.repository == 'GlebSkorobogatov/reading-journal-android-public' &&
+      github.actor == github.repository_owner
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      BASE_SHA: b94aa5e6127e878753dba563f7f3928f8c9529a1
+      TEST_PATCH_SHA: 6b7c1e79c7f9f40082f7e21a8c48961c2ea42779
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify the base, production tree and approved test blob
+        run: |
+          test "$(git rev-parse HEAD^)" = "$BASE_SHA"
+          test_file=app/src/androidTest/java/ru/gleb/readingjournal/LocalLibraryFlowTest.kt
+          test "$(git rev-parse "HEAD:$test_file")" = 51f34eab4135f9ad4531efd83922d3d8310a19c1
+          git diff --exit-code "$BASE_SHA" HEAD -- . \
+            ":(exclude)$test_file" \
+            ':(exclude).github/workflows/f15-api34-regression.yml' \
+            ':(exclude).github/diagnostics/api34/expected-tests.txt' \
+            ':(exclude).github/diagnostics/api34/run.sh' \
+            ':(exclude).github/diagnostics/api34/verify.py'
+          printf 'Base %s\nApproved test patch %s\nRun SHA %s\n' "$BASE_SHA" "$TEST_PATCH_SHA" "$GITHUB_SHA"
+      - name: Check the two Maven dependencies that blocked Full 47
+        run: |
+          mkdir -p app/build/android-diagnostics/api34
+          for module in junit-platform-engine junit-platform-launcher; do
+            url="https://repo.maven.apache.org/maven2/org/junit/platform/$module/1.13.3/$module-1.13.3.pom"
+            status="$(curl --head --silent --show-error --max-time 20 --output /dev/null --write-out '%{http_code}' "$url")"
+            printf '%s HTTP %s\n' "$url" "$status" | tee -a app/build/android-diagnostics/api34/maven-preflight.txt
+            if [ "$status" = 429 ]; then
+              echo '::error::NOT RUN: Maven Central rate limit (HTTP 429).'
+              exit 1
+            fi
+            test "$status" = 200
+          done
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: '17.0.21+9'
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
+        with:
+          cache-read-only: true
+      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
+        with:
+          cmdline-tools-version: '16111833'
+          packages: ''
+      - run: android --no-metrics --sdk="$ANDROID_HOME" sdk install platform-tools platforms/android-37.0 build-tools/36.0.0
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Run the unfiltered instrumentation suite once
+        id: suite
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
+        with:
+          emulator-build: '16863232'
+          api-level: 34
+          arch: x86_64
+          target: default
+          profile: pixel_2
+          disable-animations: false
+          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -camera-back none -no-metrics
+          pre-emulator-launch-script: echo '::notice::System image and AVD prepared; launching emulator.'
+          script: bash .github/diagnostics/api34/run.sh
+      - name: Verify exact JUnit results
+        if: always()
+        env:
+          SUITE_OUTCOME: ${{ steps.suite.outcome }}
+        run: |
+          mkdir -p app/build/android-diagnostics/api34
+          python3 .github/diagnostics/api34/verify.py \
+            app/build/outputs/androidTest-results/connected/debug \
+            | tee app/build/android-diagnostics/api34/result.txt "$GITHUB_STEP_SUMMARY"
+      - name: Upload JUnit and emulator diagnostics
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: f15-api34-junit-logcat
+          path: |
+            app/build/reports/androidTests/
+            app/build/outputs/androidTest-results/
+            app/build/emulator-screenshots/
+            app/build/android-diagnostics/
+            app/build/connected-debug.log
+          retention-days: 7
+          if-no-files-found: error
