@@ -10,6 +10,7 @@ import android.os.ParcelFileDescriptor
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.lifecycle.ViewModelProvider
 import androidx.test.runner.intent.IntentStubberRegistry
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.semantics.SemanticsActions
@@ -28,6 +29,7 @@ import org.junit.Test
 import org.junit.rules.ExternalResource
 import org.junit.rules.RuleChain
 import org.junit.runner.RunWith
+import ru.gleb.readingjournal.app.CatalogViewModel
 import ru.gleb.readingjournal.app.MainActivity
 import ru.gleb.readingjournal.ui.book.recordDateInput
 import ru.gleb.readingjournal.ui.forms.dateLabel
@@ -538,8 +540,20 @@ class LocalLibraryFlowTest {
     @Test fun xpFromTheLauncherFollowsTodayEditAndDeletionWithoutReplayingNotices() {
         startLocal()
         add()
-        clickRecordControl("form-save")
-        await(hasText("Позже"))
+        rule.withSaveFailureEvidence("XP add book", bookFormSaveNodes, model = {
+            val catalog = rule.runOnUiThread {
+                val model = ViewModelProvider(rule.activity)[CatalogViewModel::class.java]
+                val state = model.state.value
+                "catalogBooks=${state?.editions?.keys} offer=${state?.library?.rangeOffer} error=${model.error.value}"
+            }
+            val snapshot = JournalDatabase.open(context).use { db -> runBlocking { db.backupSnapshot() } }
+            val bookIds = snapshot.books.filter { it.title == "Тихий меридиан" }.map { it.id }
+            val cycles = snapshot.cycles.filter { it.bookId in bookIds }.map { "${it.status} anchor=${it.initialAnchor}" }
+            "$catalog RoomBooks=$bookIds RoomCycles=$cycles"
+        }) {
+            clickRecordControl("form-save")
+            await(hasText("Позже"))
+        }
         tap("Позже")
         val today = LocalDate.now()
         fun openBook() {

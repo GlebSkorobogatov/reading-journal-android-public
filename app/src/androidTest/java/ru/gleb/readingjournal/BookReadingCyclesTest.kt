@@ -2,12 +2,15 @@ package ru.gleb.readingjournal
 
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.lifecycle.ViewModelProvider
 import androidx.test.espresso.Espresso.pressBack
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import ru.gleb.readingjournal.testing.FixtureActivity
+import ru.gleb.readingjournal.ui.library.LibraryViewModel
+import ru.gleb.readingjournal.ui.overview.BookId
 
 @RunWith(AndroidJUnit4::class)
 class BookReadingCyclesTest {
@@ -115,15 +118,26 @@ class BookReadingCyclesTest {
         inReading("book-cycle-dates").performClick()
         node("start-YEAR").performScrollTo().performClick()
         node("start-year").performScrollTo().performTextReplacement("2024")
-        rule.onNodeWithText("Сохранить даты").performScrollTo().performClick()
-
-        node("book-details-atlas").assertIsDisplayed()
-        inReading("book-cycle-picker").assertTextEquals("Цикл 1")
-        reading.performScrollToNode(hasText("Начало · 2024 г."))
-        rule.onNodeWithText("Начало · 2024 г.").assertIsDisplayed()
-        val missingHistory = hasText("Сведения о подтверждённых страницах не сохранились")
-        reading.performScrollToNode(missingHistory)
-        rule.onNode(missingHistory and hasAnyAncestor(hasTestTag("book-content-reading"))).assertIsDisplayed()
+        rule.withSaveFailureEvidence("archived dates", hasTestTag("book-content-reading") or
+            hasTestTag("book-cycle-picker") or hasTestTag("save-cycle-dates") or hasTestTag("start-year") or
+            hasText("Начало ·", substring = true) or hasText("Завершение ·", substring = true), model = {
+            rule.runOnUiThread {
+                val editions = ViewModelProvider(rule.activity)[LibraryViewModel::class.java].state.value.editions
+                val published = editions[BookId("atlas")]?.earlierCycles?.map { cycle ->
+                    "${cycle.id.value} ${cycle.start.label}–${cycle.end.label} records=${cycle.history.size}"
+                }
+                "published archive=$published"
+            }
+        }) {
+            rule.onNodeWithText("Сохранить даты").performScrollTo().performClick()
+            node("book-details-atlas").assertIsDisplayed()
+            inReading("book-cycle-picker").assertTextEquals("Цикл 1")
+            reading.performScrollToNode(hasText("Начало · 2024 г."))
+            rule.onNodeWithText("Начало · 2024 г.").assertIsDisplayed()
+            val missingHistory = hasText("Сведения о подтверждённых страницах не сохранились")
+            reading.performScrollToNode(missingHistory)
+            rule.onNode(missingHistory and hasAnyAncestor(hasTestTag("book-content-reading"))).assertIsDisplayed()
+        }
         node("book-information").performClick()
         back()
         inReading("book-cycle-picker").assertTextEquals("Цикл 1")

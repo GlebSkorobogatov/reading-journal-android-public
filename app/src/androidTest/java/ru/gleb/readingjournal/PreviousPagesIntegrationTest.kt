@@ -72,7 +72,15 @@ class PreviousPagesIntegrationTest {
     @Test fun inactiveOffersExplainTheRestrictionWithoutCreatingARecordOrChangingStatus() {
         rule.onNodeWithContentDescription("Библиотека").performClick()
         for (status in listOf(ReadingStatus.DEFERRED, ReadingStatus.COMPLETE, ReadingStatus.WANTED)) {
-            add(status)
+            rule.withSaveFailureEvidence("inactive previous pages status=$status", bookFormSaveNodes, model = {
+                val fixture = state()
+                val editions = fixture.editions.values.map {
+                    "${it.id.value} ${it.details.status} initial=${it.draft.initial} records=${it.details.history.size}"
+                }
+                "offer=${fixture.rangeOffer} fixtureEditions=$editions"
+            }) {
+                add(status)
+            }
             rule.onNodeWithText("Страницы не добавлены").assertIsDisplayed()
             node("save-reading-record").assertDoesNotExist()
             rule.onNodeWithText("Закрыть").performClick()

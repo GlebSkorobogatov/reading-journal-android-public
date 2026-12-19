@@ -1,5 +1,6 @@
 package ru.gleb.readingjournal.app
 
+import android.util.Log
 import androidx.compose.foundation.background
 import ru.gleb.readingjournal.ui.forms.*
 import androidx.compose.animation.fadeIn
@@ -28,6 +29,7 @@ import ru.gleb.readingjournal.BuildConfig
 import ru.gleb.readingjournal.demo.AnalyticsDemo
 import ru.gleb.readingjournal.demo.ChangePersonal
 import ru.gleb.readingjournal.ui.achievements.AchievementsPage
+import ru.gleb.readingjournal.SAVE_EVIDENCE
 import ru.gleb.readingjournal.ui.achievements.PersonalAction
 import ru.gleb.readingjournal.ui.analytics.AnalyticsPage
 import ru.gleb.readingjournal.demo.ComponentCatalog
@@ -231,8 +233,13 @@ private fun NavGraphBuilder.bookDestinations(nav: NavHostController, findBook: (
                         applied
                     },
                     onCycleDates = { cycleId, start, end, today ->
-                        nav.currentBackStackEntry == page &&
+                        val currentPage = nav.currentBackStackEntry == page
+                        val applied = currentPage &&
                             updateCycle(book.id) { it.correctCycleDates(cycleId, start, end, today) }
+                        Log.i(SAVE_EVIDENCE,
+                            "fixture date save book=${book.id.value} cycle=${cycleId.value} " +
+                                "start=${start.label} end=${end.label} currentPage=$currentPage applied=$applied")
+                        applied
                     })
             } else {
                 UnavailableBook(nav, page)
