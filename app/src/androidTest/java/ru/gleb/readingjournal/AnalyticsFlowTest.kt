@@ -1,20 +1,32 @@
 package ru.gleb.readingjournal
 
+import android.graphics.Rect as AndroidRect
+import android.os.ParcelFileDescriptor
+import android.util.Log
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.espresso.Espresso.pressBack
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import kotlin.math.roundToInt
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import ru.gleb.readingjournal.testing.FixtureActivity
+import ru.gleb.readingjournal.demo.AnalyticsDemo
 import ru.gleb.readingjournal.demo.DemoAction
 import ru.gleb.readingjournal.demo.DemoScenario
 import ru.gleb.readingjournal.demo.ReadingDemoViewModel
+import ru.gleb.readingjournal.ui.forms.readingCycles
+import ru.gleb.readingjournal.ui.library.LibraryViewModel
+import ru.gleb.readingjournal.ui.overview.BookId
 
 @RunWith(AndroidJUnit4::class)
 class AnalyticsFlowTest {
@@ -196,18 +208,99 @@ class AnalyticsFlowTest {
         overview()
         enter("ActivityCalendar")
         node("heat-2026-11-17").performClick()
+        logCalendarProbe("day-open-before-edit")
         click("edit-garden-garden-1-0")
         node("record-destination-garden-garden-1").assertIsDisplayed()
         node("reading-record-date").performScrollTo().performTextReplacement("16.11.2026")
-        click("save-reading-record")
-        node("details-pages").assertTextContains("12 стр.", substring = true)
-        node("entry-atlas-atlas-2-1").assertExists()
-        node("entry-garden-garden-1-0").assertDoesNotExist()
+        val save = node("save-reading-record").performScrollTo()
+        logCalendarProbe("before-save")
+        try {
+            if (InstrumentationRegistry.getArguments().getString("calendarSaveTap") == "screen") {
+                tapCalendarSaveOnScreen(save)
+            } else {
+                Log.i("CalendarEditProbe", "save-input=compose")
+                save.performClick()
+            }
+            node("details-pages").assertTextContains("12 стр.", substring = true)
+            node("entry-atlas-atlas-2-1").assertExists()
+            node("entry-garden-garden-1-0").assertDoesNotExist()
+        } finally {
+            // Capture the outcome even when the original assertion breaks, before any navigation.
+            logCalendarProbe("after-save-before-back")
+        }
         pressBack()
         node("heat-2026-11-16").performClick()
+        logCalendarProbe("destination-day-open")
         node("entry-garden-garden-1-0").assertExists()
         node("entry-garden-garden-1-1").assertExists()
         node("details-pages").assertTextContains("36 стр.", substring = true)
+    }
+
+    private fun logCalendarProbe(stage: String) {
+        runCatching {
+            val modelAndWindow = rule.runOnUiThread {
+                val activity = rule.activity
+                val models = ViewModelProvider(activity)
+                val library = models[LibraryViewModel::class.java].state.value
+                val demo = models[ReadingDemoViewModel::class.java].state.value
+                val garden = BookId("garden")
+                val history = AnalyticsDemo.edition(demo, library, garden)?.readingCycles()
+                    ?.singleOrNull { it.id.value == "garden-1" }?.history.orEmpty()
+                val decor = activity.window.decorView
+                val ime = WindowInsetsCompat.Type.ime()
+                val insets = ViewCompat.getRootWindowInsets(decor)
+                "fixtureEdited=${garden in library.editions} " +
+                    "sample0=${history.singleOrNull { it.id == 0L }?.date} " +
+                    "sample1=${history.singleOrNull { it.id == 1L }?.date} " +
+                    "windowFocused=${decor.hasWindowFocus()} imeVisible=${insets?.isVisible(ime)} " +
+                    "imeBottom=${insets?.getInsets(ime)?.bottom}"
+            }
+            Log.i("CalendarEditProbe", "$stage $modelAndWindow")
+            val tags = setOf("page-ActivityCalendar", "details-heading", "details-pages",
+                "heat-2026-11-17", "heat-2026-11-16", "entry-atlas-atlas-2-1",
+                "entry-garden-garden-1-0", "entry-garden-garden-1-1", "record-destination-garden-garden-1",
+                "reading-record-date", "reading-record-first", "reading-record-last", "save-reading-record")
+            val nodes = rule.onAllNodes(SemanticsMatcher("calendar probe nodes") { semantics ->
+                val tag = semantics.config.getOrNull(SemanticsProperties.TestTag)
+                (tag != null && tag in tags) ||
+                    semantics.config.getOrNull(SemanticsProperties.IsDialog) != null
+            }, useUnmergedTree = true).fetchSemanticsNodes(atLeastOneRootRequired = false)
+            for (item in nodes) {
+                val properties = item.config
+                Log.i("CalendarEditProbe", "$stage tag=${properties.getOrNull(SemanticsProperties.TestTag)} " +
+                    "dialog=${properties.getOrNull(SemanticsProperties.IsDialog) != null} " +
+                    "bounds=${item.boundsInWindow} text=${properties.getOrNull(SemanticsProperties.Text)} " +
+                    "description=${properties.getOrNull(SemanticsProperties.ContentDescription)} " +
+                    "value=${properties.getOrNull(SemanticsProperties.EditableText)} " +
+                    "fieldFocused=${properties.getOrNull(SemanticsProperties.Focused)} " +
+                    "error=${properties.getOrNull(SemanticsProperties.Error)}")
+            }
+            Log.i("CalendarEditProbe", "$stage nodes=${nodes.size}")
+        }.onFailure { error -> Log.w("CalendarEditProbe", "Could not collect $stage", error) }
+    }
+
+    private fun tapCalendarSaveOnScreen(save: SemanticsNodeInteraction) {
+        val button = save.assertIsDisplayed().assertIsEnabled().fetchSemanticsNode()
+        val (x, y) = rule.runOnUiThread {
+            val bounds = button.boundsInWindow.translate(button.positionOnScreen - button.positionInWindow)
+            val activity = rule.activity
+            val decor = activity.window.decorView
+            val frame = AndroidRect().also { decor.getWindowVisibleDisplayFrame(it) }
+            val ime = WindowInsetsCompat.Type.ime()
+            val imeBottom = ViewCompat.getRootWindowInsets(decor)?.getInsets(ime)?.bottom ?: 0
+            val keyboardTop = activity.windowManager.currentWindowMetrics.bounds.bottom - imeBottom
+            val tapX = bounds.center.x.roundToInt()
+            val tapY = bounds.center.y.roundToInt()
+            assertTrue("Save tap must hit the focused window above the keyboard: $bounds / $frame",
+                !bounds.isEmpty && decor.hasWindowFocus() && frame.contains(tapX, tapY) && tapY < keyboardTop)
+            tapX to tapY
+        }
+        Log.i("CalendarEditProbe", "save-input=screen x=$x y=$y")
+        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+        val output = ParcelFileDescriptor.AutoCloseInputStream(
+            automation.executeShellCommand("input touchscreen tap $x $y"),
+        ).bufferedReader().use { it.readText().trim() }
+        assertEquals("Android touchscreen save", "", output)
     }
 
     @Test fun chartScrollAndModalSelectionSurviveRecreation() {
