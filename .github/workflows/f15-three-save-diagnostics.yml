@@ -1,0 +1,174 @@
+name: F-15 three save diagnostics
+on:
+  push:
+    branches: [codex/f15-three-instrumentation-run-f6bfebb]
+permissions:
+  contents: read
+jobs:
+  targeted:
+    if: ${{ github.event.created && !github.event.deleted && github.run_attempt == 1 && github.actor == github.repository_owner }}
+    name: API ${{ matrix.api }} targeted
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - api: 34
+            methods: ru.gleb.readingjournal.BookReadingCyclesTest#changingAnArchivedCyclesYearKeepsTheSameSelectionAndEmptyHistory
+          - api: 35
+            methods: ru.gleb.readingjournal.LocalLibraryFlowTest#xpFromTheLauncherFollowsTodayEditAndDeletionWithoutReplayingNotices,ru.gleb.readingjournal.PreviousPagesIntegrationTest#inactiveOffersExplainTheRestrictionWithoutCreatingARecordOrChangingStatus
+    env:
+      APP_SHA: f6bfebb65c8593d5aa4b9a37f802bcd7ec7147d3
+      APP_TREE: 8699253e6528ca65cb695ca2cf6c822e34b7a9f4
+      ANDROID_API: ${{ matrix.api }}
+      TEST_METHODS: ${{ matrix.methods }}
+    steps:
+      - name: Initialize evidence
+        shell: bash
+        run: |
+          evidence="$RUNNER_TEMP/f15-save-evidence"
+          mkdir -p "$evidence"
+          printf 'EVIDENCE_DIR=%s\n' "$evidence" >> "$GITHUB_ENV"
+          printf 'run=%s\nattempt=%s\nworkflow_sha=%s\nexpected_checkout=%s\nexpected_tree=%s\napi=%s\nmethods=%s\n' \
+            "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_WORKFLOW_SHA" "$APP_SHA" "$APP_TREE" \
+            "$ANDROID_API" "$TEST_METHODS" | tee "$evidence/provenance.txt"
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ env.APP_SHA }}
+          persist-credentials: false
+      - name: Verify exact test checkout
+        shell: bash
+        run: |
+          actual_sha="$(git rev-parse HEAD)"
+          actual_tree="$(git rev-parse 'HEAD^{tree}')"
+          printf 'actual_checkout=%s\nactual_tree=%s\n' "$actual_sha" "$actual_tree" | tee -a "$EVIDENCE_DIR/provenance.txt"
+          test "$actual_sha" = "$APP_SHA"
+          test "$actual_tree" = "$APP_TREE"
+          test -z "$(git status --porcelain)"
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: '17.0.21+9'
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
+        with:
+          cache-read-only: true
+      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
+        with:
+          cmdline-tools-version: '16111833'
+          packages: ''
+      - name: Prepare SDK and KVM
+        shell: bash
+        run: |
+          android --no-metrics --sdk="$ANDROID_HOME" sdk install platform-tools platforms/android-37.0 build-tools/36.0.0
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Prepare selected-method command
+        shell: bash
+        run: |
+          cat > "$RUNNER_TEMP/f15-targeted.sh" <<'SCRIPT'
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$APP_SHA"
+          devices="$(adb devices)"
+          mapfile -t rows < <(printf '%s\n' "$devices" | awk 'NR>1 && NF')
+          test "${#rows[@]}" -eq 1
+          read -r serial state extra <<< "${rows[0]}"
+          [[ "$serial" =~ ^emulator-[0-9]+$ && "$state" == device && -z "$extra" ]]
+          sdk="$(adb -s "$serial" shell getprop ro.build.version.sdk | tr -d '\r')"
+          abi="$(adb -s "$serial" shell getprop ro.product.cpu.abi | tr -d '\r')"
+          printf 'serial=%s\nactual_api=%s\nabi=%s\n' "$serial" "$sdk" "$abi" | tee -a "$EVIDENCE_DIR/provenance.txt"
+          test "$sdk" = "$ANDROID_API"
+          test "$abi" = x86_64
+          test ! -e app/build/outputs/androidTest-results/connected/debug
+          adb -s "$serial" logcat -b all -v threadtime > "$EVIDENCE_DIR/raw-logcat.txt" 2> "$EVIDENCE_DIR/logcat-stderr.txt" &
+          log_pid=$!
+          trap 'kill "$log_pid" 2>/dev/null || true; wait "$log_pid" 2>/dev/null || true' EXIT
+          set +e
+          timeout 25m ./gradlew :app:connectedDebugAndroidTest \
+            -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true \
+            "-Pandroid.testInstrumentationRunnerArguments.class=$TEST_METHODS" 2>&1 | tee "$EVIDENCE_DIR/gradle.txt"
+          result=("$?" "${PIPESTATUS[@]}")
+          set -e
+          printf 'gradle_exit=%s\n' "${result[1]}" >> "$EVIDENCE_DIR/provenance.txt"
+          exit "${result[0]}"
+          SCRIPT
+      - name: Run selected methods on one clean emulator
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
+        with:
+          emulator-build: '16863232'
+          api-level: ${{ matrix.api }}
+          arch: x86_64
+          target: default
+          profile: pixel_2
+          disable-animations: false
+          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -camera-back none -no-metrics -wipe-data -no-snapshot
+          script: bash "$RUNNER_TEMP/f15-targeted.sh"
+      - name: Save and reconcile test evidence
+        if: always()
+        shell: bash
+        run: |
+          if [[ -f "$EVIDENCE_DIR/raw-logcat.txt" ]]; then
+            grep -E 'SaveFailureEvidence|ImeTracker|InputMethodManager|InsetsController|LatinIME' \
+              "$EVIDENCE_DIR/raw-logcat.txt" > "$EVIDENCE_DIR/save-and-ime.txt" || test "$?" -eq 1
+          else
+            printf 'Logcat capture did not start.\n' > "$EVIDENCE_DIR/logcat-status.txt"
+          fi
+          python3 - <<'PY'
+          from collections import Counter, defaultdict
+          import os
+          from pathlib import Path
+          import shutil
+          import xml.etree.ElementTree as ET
+
+          expected = os.environ["TEST_METHODS"].split(",")
+          evidence = Path(os.environ["EVIDENCE_DIR"])
+          reports = Path("app/build/outputs/androidTest-results/connected/debug")
+          outcomes = defaultdict(list)
+          errors = []
+          for report in sorted(reports.rglob("TEST-*.xml")):
+              copy = evidence / "xml" / report.relative_to(reports)
+              copy.parent.mkdir(parents=True, exist_ok=True)
+              shutil.copy2(report, copy)
+              try:
+                  root = ET.parse(copy).getroot()
+                  suites = list(root.iter("testsuite"))
+                  if root.tag not in ("testsuite", "testsuites") or not suites:
+                      raise ValueError("Unsupported JUnit report")
+                  for suite in ([root, *suites] if root.tag == "testsuites" else suites):
+                      cases = list(suite.iter("testcase"))
+                      if len(cases) != int(suite.get("tests", str(len(cases)))):
+                          raise ValueError("Inconsistent JUnit counts")
+                  for case in root.iter("testcase"):
+                      key = f"{case.attrib['classname']}#{case.attrib['name']}"
+                      if case.find("failure") is not None or case.find("error") is not None:
+                          status = "FAIL"
+                      elif case.find("skipped") is not None:
+                          status = "NOT RUN (skipped)"
+                      else:
+                          status = "PASS"
+                      outcomes[key].append(status)
+              except (ET.ParseError, KeyError, ValueError) as error:
+                  errors.append(f"{copy.name}: {error}")
+          counts = Counter({key: len(values) for key, values in outcomes.items()})
+          exact = not errors and counts == Counter(expected)
+          details = [f"Exact test set: {'PASS' if exact else 'FAIL'}"]
+          details += [f"{key}: {', '.join(outcomes.get(key, ['NOT RUN']))}" for key in expected]
+          details += [f"Unexpected: {key} ({counts[key]})" for key in sorted(counts.keys() - set(expected))]
+          details += errors
+          text = "\n".join(details) + "\n"
+          (evidence / "results.txt").write_text(text)
+          print(text, end="")
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
+              summary.write(f"### API {os.environ['ANDROID_API']}\n\n" + "\n".join(f"- {line}" for line in details) + "\n")
+          if not exact or any(outcomes[key] != ["PASS"] for key in expected):
+              raise SystemExit(1)
+          PY
+      - name: Upload API-specific evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: f15-three-diagnostics-api-${{ matrix.api }}-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/f15-save-evidence/
+          if-no-files-found: error
+          retention-days: 14
