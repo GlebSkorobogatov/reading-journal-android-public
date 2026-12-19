@@ -1,0 +1,121 @@
+name: F-15 API 35 calendar edit verification
+on:
+  push:
+    branches: [codex/f15-calendar-ime-local-api35]
+
+permissions:
+  contents: read
+
+jobs:
+  calendar:
+    name: Android 15 / API 35 / one calendar edit
+    if: >-
+      github.event_name == 'push' && github.event.created && github.run_attempt == 1 &&
+      github.ref == 'refs/heads/codex/f15-calendar-ime-local-api35' &&
+      github.repository == 'GlebSkorobogatov/reading-journal-android-public' &&
+      github.actor == github.repository_owner
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: bash
+    env:
+      TEST_SHA: b37159bd8958a999d77d61f0e49c67c664287596
+      TEST_CASE: ru.gleb.readingjournal.LocalAnalyticsFlowTest#actualPeriodsAndCalendarEditUseOneRoomSnapshotThroughMainActivity
+      EVIDENCE: app/build/calendar-ime-api35-verification
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify the workflow-only change and check out the exact test commit
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^)" = "$TEST_SHA"
+          test "$(git diff --name-only "$TEST_SHA" HEAD)" = .github/workflows/f15-calendar-ime-local-api35.yml
+          test "$(git rev-parse HEAD:app)" = "$(git rev-parse "$TEST_SHA:app")"
+          git switch --detach "$TEST_SHA"
+          test "$(git rev-parse HEAD)" = "$TEST_SHA"
+          git diff --exit-code "$TEST_SHA" -- .
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: '17.0.21+9'
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
+        with:
+          cache-read-only: true
+      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
+        with:
+          cmdline-tools-version: '16111833'
+          packages: ''
+      - run: android --no-metrics --sdk="$ANDROID_HOME" sdk install platform-tools platforms/android-37.0 build-tools/36.0.0
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Prepare the single-method command
+        run: |
+          cat > "$RUNNER_TEMP/calendar-ime-api35.sh" <<'BASH'
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$TEST_SHA"
+          git diff --exit-code "$TEST_SHA" -- .
+          test "$(adb devices | awk 'NR > 1 && $2 == "device" { count++ } END { print count+0 }')" = 1
+          api="$(adb shell getprop ro.build.version.sdk | tr -d '\r')"
+          test "$api" = 35
+          mkdir -p "$EVIDENCE"
+          printf 'Test SHA %s\nApp tree %s\nAndroid API %s\n' \
+            "$TEST_SHA" "$(git rev-parse HEAD:app)" "$api" | tee "$EVIDENCE/run.txt"
+          ./gradlew :app:connectedDebugAndroidTest --console=plain \
+            "-Pandroid.testInstrumentationRunnerArguments.class=$TEST_CASE"
+          BASH
+      - name: Run the calendar method once
+        id: suite
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
+        with:
+          emulator-build: '16863232'
+          api-level: 35
+          arch: x86_64
+          target: default
+          profile: pixel_2
+          disable-animations: false
+          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -camera-back none -no-metrics -wipe-data -no-snapshot
+          script: bash "$RUNNER_TEMP/calendar-ime-api35.sh"
+      - name: Verify exact JUnit membership
+        if: always()
+        env:
+          SUITE_OUTCOME: ${{ steps.suite.outcome }}
+        run: |
+          mkdir -p "$EVIDENCE"
+          if [ -f "$EVIDENCE/run.txt" ]; then
+            cat "$EVIDENCE/run.txt" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          python3 - <<'PY' 2>&1 | tee "$EVIDENCE/result.txt" "$GITHUB_STEP_SUMMARY"
+          import os
+          from pathlib import Path
+          import sys
+          import xml.etree.ElementTree as ET
+
+          expected = tuple(os.environ["TEST_CASE"].split("#"))
+          results = Path("app/build/outputs/androidTest-results/connected/debug")
+          reports = sorted(results.rglob("TEST-*.xml"))
+          if not reports:
+              sys.exit("NOT RUN: no JUnit report. See the emulator and Gradle job steps.")
+          cases = [case for report in reports for case in ET.parse(report).iter("testcase")]
+          if [(case.get("classname"), case.get("name")) for case in cases] != [expected]:
+              sys.exit(f"Unexpected JUnit membership (recorded {len(cases)} cases).")
+          case, = cases
+          status = next((tag for tag in ("failure", "error", "skipped") if case.find(tag) is not None), "pass")
+          print(f"{status.upper()} {'#'.join(expected)}")
+          sys.exit(status != "pass" or os.environ["SUITE_OUTCOME"] != "success")
+          PY
+      - name: Upload test SHA and result
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: f15-calendar-ime-local-api35
+          path: |
+            app/build/calendar-ime-api35-verification/run.txt
+            app/build/calendar-ime-api35-verification/result.txt
+          retention-days: 7
+          if-no-files-found: error
