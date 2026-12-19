@@ -13,11 +13,11 @@ finish() {
   local status=$?
   kill "$probe_pid" 2>/dev/null || true
   wait "$probe_pid" 2>/dev/null || true
-  awk '/CalendarEditProbe: scenario=(fixture|room) phase=/' \
+  awk '/CalendarEditProbe: scenario=room phase=/' \
     "$DIAGNOSTICS/live-probe.log" > "$DIAGNOSTICS/calendar-probe.log"
   exit "$status"
 }
 trap finish EXIT
 
 ./gradlew :app:connectedDebugAndroidTest --console=plain \
-  "-Pandroid.testInstrumentationRunnerArguments.class=$TEST_CASES"
+  "-Pandroid.testInstrumentationRunnerArguments.class=$TEST_CASE"

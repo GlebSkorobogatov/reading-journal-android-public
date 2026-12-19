@@ -257,8 +257,9 @@ class LocalAnalyticsFlowTest {
         val book = Book(UUID(0, 21), "Тихий берег", "Первый автор", 500)
         val cycle = ReadingCycle(UUID(0, 22), book.id, 1, CycleStatus.READING)
 
+        val editor = "record-destination-${book.id}-${cycle.id}"
         val probe = CalendarEditProbe("room", setOf(
-            "heat-$today", "heat-${today.minusDays(1)}", "record-destination-${book.id}-${cycle.id}",
+            "heat-$today", "heat-${today.minusDays(1)}", editor,
             "entry-${book.id}-${cycle.id}-1", "entry-${book.id}-${cycle.id}-2",
         ))
         probe.observe(savedState = { calendarRoomState(cycle.id, zone) }) {
@@ -293,12 +294,11 @@ class LocalAnalyticsFlowTest {
             click("edit-${book.id}-${cycle.id}-1")
             node("reading-record-date").assertTextContains(today.recordDateInput())
             node("reading-record-first").performScrollTo().performTextReplacement("14")
-            val save = node("save-reading-record").performScrollTo().assertIsDisplayed()
-            probe.ui("before-save")
-            save.performClick()
-            probe.tapReturned()
+            probe.tapSaveWithOpenKeyboard(rule, rule.activity, editor)
             await(hasTestTag("details-pages") and hasText("8 стр.", substring = true))
-            probe.uiAfterAction("original-day-asserted")
+            node("details-pages").assertTextEquals("Новые подтверждённые страницы · 8 стр.")
+            node("details-heading").assertTextEquals(today.dateLabel())
+            probe.ui("original-day-asserted")
             pressBack()
             if (today.dayOfYear == 1) click("year-previous")
             click("heat-${today.minusDays(1)}")

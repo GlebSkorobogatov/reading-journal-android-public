@@ -1,17 +1,17 @@
-name: F-15 Android 15 calendar probe
+name: F-15 Android 15 calendar Save with IME
 on:
   push:
-    branches: [codex/f15-api35-calendar-probe]
+    branches: [codex/f15-api35-calendar-ime-tap]
 
 permissions:
   contents: read
 
 jobs:
   calendar:
-    name: Android 15 / API 35 / two calendar edit methods
+    name: Android 15 / API 35 / one calendar edit with IME
     if: >-
       github.event_name == 'push' && github.event.created && github.run_attempt == 1 &&
-      github.ref == 'refs/heads/codex/f15-api35-calendar-probe' &&
+      github.ref == 'refs/heads/codex/f15-api35-calendar-ime-tap' &&
       github.repository == 'GlebSkorobogatov/reading-journal-android-public' &&
       github.actor == github.repository_owner
     runs-on: ubuntu-24.04
@@ -20,20 +20,22 @@ jobs:
       run:
         shell: bash
     env:
-      BASE_SHA: 5fbf22a68969170c5e82fc555afaedf35eb389b7
-      TEST_CASES: ru.gleb.readingjournal.AnalyticsFlowTest#dayEditUpdatesOnlyTheChosenSampleAndKeepsTheDayOpen,ru.gleb.readingjournal.LocalAnalyticsFlowTest#actualPeriodsAndCalendarEditUseOneRoomSnapshotThroughMainActivity
-      DIAGNOSTICS: app/build/android-diagnostics/calendar-api35
+      BASE_SHA: 377ae26a4ae8a632abe7326373ca2ef42ebd2d72
+      APP_BASE_SHA: 5fbf22a68969170c5e82fc555afaedf35eb389b7
+      TEST_CASE: ru.gleb.readingjournal.LocalAnalyticsFlowTest#actualPeriodsAndCalendarEditUseOneRoomSnapshotThroughMainActivity
+      DIAGNOSTICS: app/build/android-diagnostics/calendar-api35-ime-tap
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          fetch-depth: 2
+          fetch-depth: 3
           persist-credentials: false
       - name: Verify the base and test-only scope
         run: |
           test "$(git rev-parse HEAD^)" = "$BASE_SHA"
+          test "$(git rev-parse HEAD^^)" = "$APP_BASE_SHA"
+          git diff --exit-code "$APP_BASE_SHA" HEAD -- app/src/main app/build.gradle.kts gradle
           tests=app/src/androidTest/java/ru/gleb/readingjournal
           git diff --exit-code "$BASE_SHA" HEAD -- . \
-            ":(exclude)$tests/AnalyticsFlowTest.kt" \
             ":(exclude)$tests/LocalAnalyticsFlowTest.kt" \
             ":(exclude)$tests/CalendarEditProbe.kt" \
             ':(exclude).github/workflows/f15-api35-calendar-probe.yml' \
@@ -68,7 +70,7 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - name: Run both calendar methods once
+      - name: Run the calendar edit once with the keyboard open
         id: suite
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
         with:
@@ -89,49 +91,61 @@ jobs:
           mkdir -p "$DIAGNOSTICS"
           python3 - <<'PY' 2>&1 | tee "$DIAGNOSTICS/result.txt" "$GITHUB_STEP_SUMMARY"
           import os
-          from collections import Counter
           from pathlib import Path
+          import re
           import sys
           import xml.etree.ElementTree as ET
 
-          expected = [tuple(case.split("#")) for case in os.environ["TEST_CASES"].split(",")]
+          expected = tuple(os.environ["TEST_CASE"].split("#"))
           results = Path("app/build/outputs/androidTest-results/connected/debug")
           reports = sorted(results.rglob("TEST-*.xml"))
           if not reports:
               sys.exit("NOT RUN: no JUnit report. See the emulator and Gradle job steps.")
           cases = [case for report in reports for case in ET.parse(report).iter("testcase")]
-          members = Counter((case.get("classname"), case.get("name")) for case in cases)
-          if members != Counter(expected):
-              sys.exit(f"Unexpected JUnit membership (recorded {sum(members.values())} cases).")
+          if [(case.get("classname"), case.get("name")) for case in cases] != [expected]:
+              sys.exit(f"Unexpected JUnit membership (recorded {len(cases)} cases).")
+          case, = cases
+          status = next((tag for tag in ("failure", "error", "skipped") if case.find(tag) is not None), "pass")
+          print(f"{status.upper()}: {'#'.join(expected)}")
 
           trace = Path(os.environ["DIAGNOSTICS"]) / "calendar-probe.log"
           lines = trace.read_text(errors="replace").splitlines() if trace.is_file() else []
-          failed = False
-          for scenario, method in zip(("fixture", "room"), expected, strict=True):
-              case = next(case for case in cases if (case.get("classname"), case.get("name")) == method)
-              status = next((tag for tag in ("failure", "error", "skipped") if case.find(tag) is not None), "pass")
-              print(f"{status.upper()}: {'#'.join(method)}")
-              phase = "PASS" if status == "pass" else "FAIL"
-              checks = [f"phase={phase} saved-state "]
-              if status == "pass":
-                  checks += ["phase=before-save matchingNodes=", "phase=tap-returned performClick returned",
-                             "phase=original-day-asserted matchingNodes="]
-              missing = [check for check in checks
-                         if not any(f"scenario={scenario} {check}" in line for line in lines)]
-              if missing:
-                  print(f"{scenario}: missing probe evidence {', '.join(missing)}")
-              failed |= status != "pass" or bool(missing)
-          sys.exit(failed or os.environ["SUITE_OUTCOME"] != "success")
+          taps = [line for line in lines if "phase=physical-tap gesture=tap " in line]
+          print(f"Recorded physical Save taps: {len(taps)}")
+          for line in lines:
+              if " saved-state " in line or (
+                  "phase=original-day-asserted" in line and
+                  ("tag=details-heading " in line or "tag=details-pages " in line)
+              ):
+                  print(line.split("CalendarEditProbe: ", 1)[-1])
+          if status != "pass":
+              sys.exit(1)
+          evidence = {
+              "one tap with the IME open": len(taps) == 1 and "imeVisible=true" in taps[0],
+              "input returned": any("phase=physical-tap-returned " in line for line in lines),
+              "expected day still open": any("phase=original-day-asserted " in line and
+                                              "tag=details-heading " in line for line in lines),
+              "eight pages shown": any("phase=original-day-asserted " in line and
+                                        "tag=details-pages " in line and
+                                        "text=[Новые подтверждённые страницы · 8 стр.]" in line for line in lines),
+              "edited range in Room": any(re.search(
+                  r"phase=PASS saved-state roomRecords=\[order=1 date=\d{4}-\d{2}-\d{2} range=14\.\.20\b", line
+              ) for line in lines),
+          }
+          missing = [label for label, present in evidence.items() if not present]
+          if missing:
+              print(f"Missing probe evidence: {', '.join(missing)}")
+          sys.exit(bool(missing) or os.environ["SUITE_OUTCOME"] != "success")
           PY
       - name: Upload calendar probe and JUnit results
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: f15-api35-calendar-probe
+          name: f15-api35-calendar-ime-tap
           path: |
-            app/build/android-diagnostics/calendar-api35/api-level.txt
-            app/build/android-diagnostics/calendar-api35/maven-preflight.txt
-            app/build/android-diagnostics/calendar-api35/calendar-probe.log
-            app/build/android-diagnostics/calendar-api35/result.txt
+            app/build/android-diagnostics/calendar-api35-ime-tap/api-level.txt
+            app/build/android-diagnostics/calendar-api35-ime-tap/maven-preflight.txt
+            app/build/android-diagnostics/calendar-api35-ime-tap/calendar-probe.log
+            app/build/android-diagnostics/calendar-api35-ime-tap/result.txt
           retention-days: 7
           if-no-files-found: error
