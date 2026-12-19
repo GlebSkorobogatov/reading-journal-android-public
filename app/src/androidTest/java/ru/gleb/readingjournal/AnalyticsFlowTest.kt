@@ -1,20 +1,44 @@
 package ru.gleb.readingjournal
 
+import android.graphics.Rect as AndroidRect
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.util.Log
+import android.view.View
+import android.view.ViewGroup
+import android.view.inspector.WindowInspector
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.platform.ViewRootForTest
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.unit.toSize
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.espresso.Espresso.pressBack
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
+import androidx.test.runner.lifecycle.Stage
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import ru.gleb.readingjournal.testing.FixtureActivity
+import ru.gleb.readingjournal.demo.AnalyticsDemo
 import ru.gleb.readingjournal.demo.DemoAction
 import ru.gleb.readingjournal.demo.DemoScenario
 import ru.gleb.readingjournal.demo.ReadingDemoViewModel
+import ru.gleb.readingjournal.ui.forms.readingCycles
+import ru.gleb.readingjournal.ui.library.LibraryViewModel
+import ru.gleb.readingjournal.ui.overview.BookId
 
 @RunWith(AndroidJUnit4::class)
 class AnalyticsFlowTest {
@@ -193,21 +217,30 @@ class AnalyticsFlowTest {
     }
 
     @Test fun dayEditUpdatesOnlyTheChosenSampleAndKeepsTheDayOpen() {
-        overview()
-        enter("ActivityCalendar")
-        node("heat-2026-11-17").performClick()
-        click("edit-garden-garden-1-0")
-        node("record-destination-garden-garden-1").assertIsDisplayed()
-        node("reading-record-date").performScrollTo().performTextReplacement("16.11.2026")
-        click("save-reading-record")
-        node("details-pages").assertTextContains("12 стр.", substring = true)
-        node("entry-atlas-atlas-2-1").assertExists()
-        node("entry-garden-garden-1-0").assertDoesNotExist()
-        pressBack()
-        node("heat-2026-11-16").performClick()
-        node("entry-garden-garden-1-0").assertExists()
-        node("entry-garden-garden-1-1").assertExists()
-        node("details-pages").assertTextContains("36 стр.", substring = true)
+        val trace = FixtureCalendarTrace()
+        trace.observe {
+            overview()
+            enter("ActivityCalendar")
+            node("heat-2026-11-17").performClick()
+            trace.enqueue("source-day-open")
+            click("edit-garden-garden-1-0")
+            node("record-destination-garden-garden-1").assertIsDisplayed()
+            trace.enqueue("editor-open")
+            node("reading-record-date").performScrollTo().performTextReplacement("16.11.2026")
+            val save = node("save-reading-record").performScrollTo()
+            trace.enqueue("before-save")
+            save.performClick()
+            trace.enqueue("save-returned")
+            node("details-pages").assertTextContains("12 стр.", substring = true)
+            node("entry-atlas-atlas-2-1").assertExists()
+            node("entry-garden-garden-1-0").assertDoesNotExist()
+            trace.enqueue("source-day-asserted")
+            pressBack()
+            node("heat-2026-11-16").performClick()
+            node("entry-garden-garden-1-0").assertExists()
+            node("entry-garden-garden-1-1").assertExists()
+            node("details-pages").assertTextContains("36 стр.", substring = true)
+        }
     }
 
     @Test fun chartScrollAndModalSelectionSurviveRecreation() {
@@ -253,5 +286,134 @@ class AnalyticsFlowTest {
         node("chart-empty").assertTextContains("нет сведений", substring = true)
         rule.onAllNodesWithText("страницы —", substring = true).assertCountEquals(2)
         node("comparison-atlas").assertDoesNotExist()
+    }
+}
+
+@OptIn(ExperimentalComposeUiApi::class)
+private class FixtureCalendarTrace {
+    private val main = Handler(Looper.getMainLooper())
+    private val lines = mutableListOf<String>()
+    private val formTag = "record-destination-garden-garden-1"
+    private val tags = setOf(
+        "page-ActivityCalendar", "details-heading", "details-pages",
+        "heat-2026-11-17", "heat-2026-11-16", "entry-atlas-atlas-2-1",
+        "entry-garden-garden-1-0", "entry-garden-garden-1-1", formTag,
+        "reading-record-first", "reading-record-last", "reading-record-date", "save-reading-record",
+    )
+
+    fun observe(test: () -> Unit) {
+        try {
+            test()
+        } catch (failure: Throwable) {
+            finish("FAIL", failure.javaClass.simpleName)
+            throw failure
+        }
+        finish("PASS", "original assertions passed")
+    }
+
+    fun enqueue(phase: String) {
+        val requestedAt = SystemClock.uptimeMillis()
+        // Avoid a new Compose idle wait or a main-thread round trip around the Save tap.
+        main.post { capture(phase, requestedAt) }
+    }
+
+    private fun finish(phase: String, outcome: String) {
+        val requestedAt = SystemClock.uptimeMillis()
+        runCatching {
+            InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                capture(phase, requestedAt)
+                lines.forEach { Log.i("FixtureCalendarSave", it) }
+                Log.i("FixtureCalendarSave", "phase=$phase outcome=$outcome")
+            }
+        }.onFailure { Log.w("FixtureCalendarSave", "phase=$phase collection=${it.javaClass.simpleName}") }
+    }
+
+    private fun capture(phase: String, requestedAt: Long) {
+        val capturedAt = SystemClock.uptimeMillis()
+        fun record(message: String) {
+            lines += "phase=$phase requestedAt=$requestedAt capturedAt=$capturedAt $message"
+        }
+        var activity: FixtureActivity? = null
+        runCatching {
+            activity = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
+                .filterIsInstance<FixtureActivity>().singleOrNull()
+            val fixture = checkNotNull(activity)
+            val models = ViewModelProvider(fixture)
+            val library = models[LibraryViewModel::class.java].state.value
+            val demo = models[ReadingDemoViewModel::class.java].state.value
+            val garden = BookId("garden")
+            val history = AnalyticsDemo.edition(demo, library, garden)?.readingCycles()
+                ?.singleOrNull { it.id.value == "garden-1" }?.history.orEmpty()
+            val samples = history.filter { it.id == 0L || it.id == 1L }
+                .joinToString { "${it.id}:${it.date}:${it.range}" }
+            record("fixture scenario=${demo.scenario} gardenEditionOverride=${garden in library.editions} " +
+                "analyticsEdited=${library.analyticsEdited} gardenSamples=[$samples]")
+        }.onFailure { record("fixtureUnavailable=${it.javaClass.simpleName}") }
+        runCatching { captureWindows(activity, ::record) }
+            .onFailure { record("windowsUnavailable=${it.javaClass.simpleName}") }
+    }
+
+    private fun captureWindows(activity: FixtureActivity?, record: (String) -> Unit) {
+        val windows = WindowInspector.getGlobalWindowViews()
+        record("windowCount=${windows.size}")
+        windows.forEachIndexed { index, window ->
+            val ime = WindowInsetsCompat.Type.ime()
+            val insets = ViewCompat.getRootWindowInsets(window)
+            val imeVisible = insets?.isVisible(ime)
+            val imeBottom = insets?.getInsets(ime)?.bottom
+            val frame = AndroidRect().also(window::getWindowVisibleDisplayFrame)
+            val windowBottom = activity?.takeIf { it.window.decorView === window }
+                ?.windowManager?.currentWindowMetrics?.bounds?.bottom
+            val bottom = if (imeVisible == true && windowBottom != null && imeBottom != null) {
+                minOf(frame.bottom, windowBottom - imeBottom)
+            } else frame.bottom
+            val viewport = Rect(frame.left.toFloat(), frame.top.toFloat(), frame.right.toFloat(), bottom.toFloat())
+            record("window=$index windowFocused=${window.hasWindowFocus()} " +
+                "androidFocus=${window.findFocus()?.javaClass?.simpleName} imeVisible=$imeVisible " +
+                "imeBottom=$imeBottom frame=$frame viewport=$viewport")
+            for (root in window.composeRoots()) {
+                val nodes = root.semanticsOwner.unmergedRootSemanticsNode.descendants().toList()
+                val form = nodes.firstOrNull { it.config.getOrNull(SemanticsProperties.TestTag) == formTag }
+                val formViewport = form?.clippedScreenBounds()?.intersect(viewport)
+                for (node in nodes) {
+                    val semantics = node.config
+                    val tag = semantics.getOrNull(SemanticsProperties.TestTag)
+                    val text = semantics.getOrNull(SemanticsProperties.Text)
+                    val error = semantics.getOrNull(SemanticsProperties.Error)
+                    val dialog = SemanticsProperties.IsDialog in semantics
+                    val rejected = text.orEmpty().any { it.text == "Запись недоступна. Вернитесь к циклу чтения." }
+                    if (tag !in tags && error == null && !dialog && !rejected) continue
+                    val screen = node.clippedScreenBounds()
+                    val visible = root.view.isShown && !screen.intersect(viewport).isEmpty
+                    record("window=$index tag=$tag onScreen=$visible bounds=$screen dialog=$dialog " +
+                        "focused=${semantics.getOrNull(SemanticsProperties.Focused)} error=$error " +
+                        "text=$text field=${semantics.getOrNull(SemanticsProperties.EditableText)} " +
+                        "description=${semantics.getOrNull(SemanticsProperties.ContentDescription)}")
+                    if (tag == "save-reading-record") {
+                        val button = Rect(node.positionOnScreen, node.size.toSize())
+                        val visibleButton = screen.intersect(formViewport ?: viewport)
+                        record("window=$index saveBounds=$button clipped=$visibleButton formViewport=$formViewport " +
+                            "centerVisible=${visible && visibleButton.contains(button.center)} " +
+                            "enabled=${SemanticsProperties.Disabled !in semantics} hasClick=${SemanticsActions.OnClick in semantics}")
+                    }
+                }
+            }
+        }
+    }
+
+    private fun SemanticsNode.clippedScreenBounds(): Rect =
+        boundsInWindow.translate(positionOnScreen - positionInWindow)
+
+    private fun View.composeRoots(): Sequence<ViewRootForTest> = sequence {
+        if (this@composeRoots is ViewRootForTest) {
+            yield(this@composeRoots)
+        } else if (this@composeRoots is ViewGroup) {
+            for (index in 0 until childCount) yieldAll(getChildAt(index).composeRoots())
+        }
+    }
+
+    private fun SemanticsNode.descendants(): Sequence<SemanticsNode> = sequence {
+        yield(this@descendants)
+        for (child in children) yieldAll(child.descendants())
     }
 }
