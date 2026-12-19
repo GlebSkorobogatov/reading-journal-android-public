@@ -8,6 +8,7 @@ import androidx.test.espresso.Espresso.pressBack
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -256,62 +257,89 @@ class LocalAnalyticsFlowTest {
         val book = Book(UUID(0, 21), "Тихий берег", "Первый автор", 500)
         val cycle = ReadingCycle(UUID(0, 22), book.id, 1, CycleStatus.READING)
 
-        overview()
-        node("selected-period").assertTextEquals("7 дней")
-        metric("pages", "21")
-        metric("cycles", "0")
-        metric("streak", "2")
-        click("period-PREVIOUS")
-        await(hasTestTag("selected-period") and hasText("Сегодня"))
-        metric("pages", "11")
-        metric("streak", "2")
-        click("overview-ReadingDynamics")
-        node("analytics-period").assertTextEquals("Период обзора: Сегодня")
-        click("group-WEEK")
-        click("group-MONTH")
-        click("chart-bar-0")
-        node("details-pages").assertTextContains("11 стр.", substring = true)
-        rule.onNodeWithText("Первый автор").assertExists()
-        rule.onNodeWithText("Второй автор").assertExists()
-        pressBack()
-        back()
-        click("overview-ActivityCalendar")
-        click("year-previous")
-        node("heatmap-scroll").performScrollToIndex(22)
-        node("heat-${today.year - 1}-06-10").assertContentDescriptionContains("50 стр., уровень 4", substring = true)
-        click("year-next")
-        rule.activityRule.scenario.recreate()
-        await(hasTestTag("heat-$today"))
-        node("heat-$today").assertContentDescriptionContains("11 стр., уровень 2", substring = true)
-        click("heat-$today")
-        click("edit-${book.id}-${cycle.id}-1")
-        node("reading-record-date").assertTextContains(today.recordDateInput())
-        node("reading-record-first").performScrollTo().performTextReplacement("14")
-        click("save-reading-record")
-        await(hasTestTag("details-pages") and hasText("8 стр.", substring = true))
-        pressBack()
-        if (today.dayOfYear == 1) click("year-previous")
-        click("heat-${today.minusDays(1)}")
-        node("details-pages").assertTextContains("13 стр.", substring = true)
-        rule.onNodeWithText("Страницы 1–15").assertExists()
-        rule.onNodeWithText("Учтены страницы 1–13").assertExists()
-        pressBack()
-        back()
-        node("selected-period").assertTextEquals("Сегодня")
-        metric("pages", "8")
-        metric("streak", "2")
-        for (label in listOf("7 дней", "30 дней", "90 дней", "Год", "Всё время")) {
-            click("period-NEXT")
-            await(hasTestTag("selected-period") and hasText(label))
+        val probe = CalendarEditProbe("room", setOf(
+            "heat-$today", "heat-${today.minusDays(1)}", "record-destination-${book.id}-${cycle.id}",
+            "entry-${book.id}-${cycle.id}-1", "entry-${book.id}-${cycle.id}-2",
+        ))
+        probe.observe(savedState = { calendarRoomState(cycle.id, zone) }) {
+            overview()
+            node("selected-period").assertTextEquals("7 дней")
+            metric("pages", "21")
+            metric("cycles", "0")
             metric("streak", "2")
-            metric("cycles", when (label) {
-                "Год" -> "1"
-                "Всё время" -> "2"
-                else -> "0"
-            })
+            click("period-PREVIOUS")
+            await(hasTestTag("selected-period") and hasText("Сегодня"))
+            metric("pages", "11")
+            metric("streak", "2")
+            click("overview-ReadingDynamics")
+            node("analytics-period").assertTextEquals("Период обзора: Сегодня")
+            click("group-WEEK")
+            click("group-MONTH")
+            click("chart-bar-0")
+            node("details-pages").assertTextContains("11 стр.", substring = true)
+            rule.onNodeWithText("Первый автор").assertExists()
+            rule.onNodeWithText("Второй автор").assertExists()
+            pressBack()
+            back()
+            click("overview-ActivityCalendar")
+            click("year-previous")
+            node("heatmap-scroll").performScrollToIndex(22)
+            node("heat-${today.year - 1}-06-10").assertContentDescriptionContains("50 стр., уровень 4", substring = true)
+            click("year-next")
+            rule.activityRule.scenario.recreate()
+            await(hasTestTag("heat-$today"))
+            node("heat-$today").assertContentDescriptionContains("11 стр., уровень 2", substring = true)
+            click("heat-$today")
+            click("edit-${book.id}-${cycle.id}-1")
+            node("reading-record-date").assertTextContains(today.recordDateInput())
+            node("reading-record-first").performScrollTo().performTextReplacement("14")
+            val save = node("save-reading-record").performScrollTo().assertIsDisplayed()
+            probe.ui("before-save")
+            save.performClick()
+            probe.tapReturned()
+            await(hasTestTag("details-pages") and hasText("8 стр.", substring = true))
+            probe.uiAfterAction("original-day-asserted")
+            pressBack()
+            if (today.dayOfYear == 1) click("year-previous")
+            click("heat-${today.minusDays(1)}")
+            node("details-pages").assertTextContains("13 стр.", substring = true)
+            rule.onNodeWithText("Страницы 1–15").assertExists()
+            rule.onNodeWithText("Учтены страницы 1–13").assertExists()
+            pressBack()
+            back()
+            node("selected-period").assertTextEquals("Сегодня")
+            metric("pages", "8")
+            metric("streak", "2")
+            for (label in listOf("7 дней", "30 дней", "90 дней", "Год", "Всё время")) {
+                click("period-NEXT")
+                await(hasTestTag("selected-period") and hasText(label))
+                metric("streak", "2")
+                metric("cycles", when (label) {
+                    "Год" -> "1"
+                    "Всё время" -> "2"
+                    else -> "0"
+                })
+            }
+            metric("pages", "71")
+            node("period-NEXT").assertIsNotEnabled()
         }
-        metric("pages", "71")
-        node("period-NEXT").assertIsNotEnabled()
+    }
+
+    private fun calendarRoomState(cycleId: UUID, zone: ZoneId): String {
+        val db = JournalDatabase.open(context, "journal.db") { zone }
+        try {
+            return runBlocking {
+                withTimeout(3_000) {
+                    val entries = db.journal().records(cycleId).sortedBy { it.savedOrder }
+                    entries.joinToString(prefix = "roomRecords=[", postfix = "]") { row ->
+                        val input = row.input
+                        "order=${row.savedOrder} date=${input.readingDate} range=${input.rangeStart}..${input.rangeEnd}"
+                    }
+                }
+            }
+        } finally {
+            db.close()
+        }
     }
 
     @Test fun recordsComparisonAndBookCyclesUseTheLocalCatalogAndRestoreScroll() {

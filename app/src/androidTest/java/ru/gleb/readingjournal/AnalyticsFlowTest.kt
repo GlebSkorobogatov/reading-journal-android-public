@@ -12,9 +12,13 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import ru.gleb.readingjournal.testing.FixtureActivity
+import ru.gleb.readingjournal.demo.AnalyticsDemo
 import ru.gleb.readingjournal.demo.DemoAction
 import ru.gleb.readingjournal.demo.DemoScenario
 import ru.gleb.readingjournal.demo.ReadingDemoViewModel
+import ru.gleb.readingjournal.ui.forms.readingCycles
+import ru.gleb.readingjournal.ui.library.LibraryViewModel
+import ru.gleb.readingjournal.ui.overview.BookId
 
 @RunWith(AndroidJUnit4::class)
 class AnalyticsFlowTest {
@@ -193,21 +197,46 @@ class AnalyticsFlowTest {
     }
 
     @Test fun dayEditUpdatesOnlyTheChosenSampleAndKeepsTheDayOpen() {
-        overview()
-        enter("ActivityCalendar")
-        node("heat-2026-11-17").performClick()
-        click("edit-garden-garden-1-0")
-        node("record-destination-garden-garden-1").assertIsDisplayed()
-        node("reading-record-date").performScrollTo().performTextReplacement("16.11.2026")
-        click("save-reading-record")
-        node("details-pages").assertTextContains("12 стр.", substring = true)
-        node("entry-atlas-atlas-2-1").assertExists()
-        node("entry-garden-garden-1-0").assertDoesNotExist()
-        pressBack()
-        node("heat-2026-11-16").performClick()
-        node("entry-garden-garden-1-0").assertExists()
-        node("entry-garden-garden-1-1").assertExists()
-        node("details-pages").assertTextContains("36 стр.", substring = true)
+        val probe = CalendarEditProbe("fixture", setOf(
+            "heat-2026-11-17", "heat-2026-11-16", "record-destination-garden-garden-1",
+            "entry-atlas-atlas-2-1", "entry-garden-garden-1-0", "entry-garden-garden-1-1",
+        ))
+        probe.observe(savedState = ::calendarFixtureState) {
+            overview()
+            enter("ActivityCalendar")
+            node("heat-2026-11-17").performClick()
+            click("edit-garden-garden-1-0")
+            node("record-destination-garden-garden-1").assertIsDisplayed()
+            node("reading-record-date").performScrollTo().performTextReplacement("16.11.2026")
+            val save = node("save-reading-record").performScrollTo()
+            probe.ui("before-save")
+            save.performClick()
+            probe.tapReturned()
+            node("details-pages").assertTextContains("12 стр.", substring = true)
+            node("entry-atlas-atlas-2-1").assertExists()
+            node("entry-garden-garden-1-0").assertDoesNotExist()
+            probe.uiAfterAction("original-day-asserted")
+            pressBack()
+            node("heat-2026-11-16").performClick()
+            node("entry-garden-garden-1-0").assertExists()
+            node("entry-garden-garden-1-1").assertExists()
+            node("details-pages").assertTextContains("36 стр.", substring = true)
+        }
+    }
+
+    private fun calendarFixtureState(): String {
+        val activity = rule.activity
+        return rule.runOnUiThread {
+            val models = ViewModelProvider(activity)
+            val library = models[LibraryViewModel::class.java].state.value
+            val demo = models[ReadingDemoViewModel::class.java].state.value
+            val garden = BookId("garden")
+            val history = AnalyticsDemo.edition(demo, library, garden)?.readingCycles()
+                ?.singleOrNull { it.id.value == "garden-1" }?.history.orEmpty()
+            "fixtureEdited=${garden in library.editions} " +
+                "sample0=${history.singleOrNull { it.id == 0L }?.date} " +
+                "sample1=${history.singleOrNull { it.id == 1L }?.date}"
+        }
     }
 
     @Test fun chartScrollAndModalSelectionSurviveRecreation() {

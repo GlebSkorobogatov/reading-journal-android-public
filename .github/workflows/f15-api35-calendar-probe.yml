@@ -1,0 +1,137 @@
+name: F-15 Android 15 calendar probe
+on:
+  push:
+    branches: [codex/f15-api35-calendar-probe]
+
+permissions:
+  contents: read
+
+jobs:
+  calendar:
+    name: Android 15 / API 35 / two calendar edit methods
+    if: >-
+      github.event_name == 'push' && github.event.created && github.run_attempt == 1 &&
+      github.ref == 'refs/heads/codex/f15-api35-calendar-probe' &&
+      github.repository == 'GlebSkorobogatov/reading-journal-android-public' &&
+      github.actor == github.repository_owner
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: bash
+    env:
+      BASE_SHA: 5fbf22a68969170c5e82fc555afaedf35eb389b7
+      TEST_CASES: ru.gleb.readingjournal.AnalyticsFlowTest#dayEditUpdatesOnlyTheChosenSampleAndKeepsTheDayOpen,ru.gleb.readingjournal.LocalAnalyticsFlowTest#actualPeriodsAndCalendarEditUseOneRoomSnapshotThroughMainActivity
+      DIAGNOSTICS: app/build/android-diagnostics/calendar-api35
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify the base and test-only scope
+        run: |
+          test "$(git rev-parse HEAD^)" = "$BASE_SHA"
+          tests=app/src/androidTest/java/ru/gleb/readingjournal
+          git diff --exit-code "$BASE_SHA" HEAD -- . \
+            ":(exclude)$tests/AnalyticsFlowTest.kt" \
+            ":(exclude)$tests/LocalAnalyticsFlowTest.kt" \
+            ":(exclude)$tests/CalendarEditProbe.kt" \
+            ':(exclude).github/workflows/f15-api35-calendar-probe.yml' \
+            ':(exclude).github/diagnostics/calendar-api35/run.sh'
+      - name: Check access to Maven Central
+        run: |
+          mkdir -p "$DIAGNOSTICS"
+          for module in junit-platform-engine junit-platform-launcher; do
+            url="https://repo.maven.apache.org/maven2/org/junit/platform/$module/1.13.3/$module-1.13.3.pom"
+            status="$(curl --head --silent --show-error --max-time 20 --output /dev/null --write-out '%{http_code}' "$url")"
+            printf '%s HTTP %s\n' "$module" "$status" | tee -a "$DIAGNOSTICS/maven-preflight.txt"
+            if [ "$status" = 429 ]; then
+              echo '::error::NOT RUN: Maven Central rate limit (HTTP 429).'
+              exit 1
+            fi
+            test "$status" = 200
+          done
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: '17.0.21+9'
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
+        with:
+          cache-read-only: true
+      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
+        with:
+          cmdline-tools-version: '16111833'
+          packages: ''
+      - run: android --no-metrics --sdk="$ANDROID_HOME" sdk install platform-tools platforms/android-37.0 build-tools/36.0.0
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Run both calendar methods once
+        id: suite
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
+        with:
+          emulator-build: '16863232'
+          api-level: 35
+          arch: x86_64
+          target: default
+          profile: pixel_2
+          disable-animations: false
+          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -camera-back none -no-metrics -wipe-data -no-snapshot
+          pre-emulator-launch-script: echo '::notice::System image and AVD prepared; launching emulator.'
+          script: bash .github/diagnostics/calendar-api35/run.sh
+      - name: Verify exact JUnit membership and summarize probe evidence
+        if: always()
+        env:
+          SUITE_OUTCOME: ${{ steps.suite.outcome }}
+        run: |
+          mkdir -p "$DIAGNOSTICS"
+          python3 - <<'PY' 2>&1 | tee "$DIAGNOSTICS/result.txt" "$GITHUB_STEP_SUMMARY"
+          import os
+          from collections import Counter
+          from pathlib import Path
+          import sys
+          import xml.etree.ElementTree as ET
+
+          expected = [tuple(case.split("#")) for case in os.environ["TEST_CASES"].split(",")]
+          results = Path("app/build/outputs/androidTest-results/connected/debug")
+          reports = sorted(results.rglob("TEST-*.xml"))
+          if not reports:
+              sys.exit("NOT RUN: no JUnit report. See the emulator and Gradle job steps.")
+          cases = [case for report in reports for case in ET.parse(report).iter("testcase")]
+          members = Counter((case.get("classname"), case.get("name")) for case in cases)
+          if members != Counter(expected):
+              sys.exit(f"Unexpected JUnit membership (recorded {sum(members.values())} cases).")
+
+          trace = Path(os.environ["DIAGNOSTICS"]) / "calendar-probe.log"
+          lines = trace.read_text(errors="replace").splitlines() if trace.is_file() else []
+          failed = False
+          for scenario, method in zip(("fixture", "room"), expected, strict=True):
+              case = next(case for case in cases if (case.get("classname"), case.get("name")) == method)
+              status = next((tag for tag in ("failure", "error", "skipped") if case.find(tag) is not None), "pass")
+              print(f"{status.upper()}: {'#'.join(method)}")
+              phase = "PASS" if status == "pass" else "FAIL"
+              checks = [f"phase={phase} saved-state "]
+              if status == "pass":
+                  checks += ["phase=before-save matchingNodes=", "phase=tap-returned performClick returned",
+                             "phase=original-day-asserted matchingNodes="]
+              missing = [check for check in checks
+                         if not any(f"scenario={scenario} {check}" in line for line in lines)]
+              if missing:
+                  print(f"{scenario}: missing probe evidence {', '.join(missing)}")
+              failed |= status != "pass" or bool(missing)
+          sys.exit(failed or os.environ["SUITE_OUTCOME"] != "success")
+          PY
+      - name: Upload calendar probe and JUnit results
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: f15-api35-calendar-probe
+          path: |
+            app/build/android-diagnostics/calendar-api35/api-level.txt
+            app/build/android-diagnostics/calendar-api35/maven-preflight.txt
+            app/build/android-diagnostics/calendar-api35/calendar-probe.log
+            app/build/android-diagnostics/calendar-api35/result.txt
+          retention-days: 7
+          if-no-files-found: error
