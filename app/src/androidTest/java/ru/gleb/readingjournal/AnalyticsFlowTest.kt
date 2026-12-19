@@ -226,9 +226,19 @@ class AnalyticsFlowTest {
             click("edit-garden-garden-1-0")
             node("record-destination-garden-garden-1").assertIsDisplayed()
             trace.enqueue("editor-open")
-            node("reading-record-date").performScrollTo().performTextReplacement("16.11.2026")
+            val date = node("reading-record-date").performScrollTo()
+            date.performTouchInput { click() }
+            date.performTextReplacement("16.11.2026")
+            val activity = rule.activity
+            try {
+                rule.waitUntil("Visible IME in the fixture editor", 10_000) {
+                    rule.runOnUiThread { trace.isImeVisible(activity.window.decorView) }
+                }
+            } catch (_: ComposeTimeoutException) {
+                trace.requireImeBeforeSave(timedOut = true)
+            }
             val save = node("save-reading-record").performScrollTo()
-            trace.enqueue("before-save")
+            trace.requireImeBeforeSave()
             save.performClick()
             trace.enqueue("save-returned")
             node("details-pages").assertTextContains("12 стр.", substring = true)
@@ -313,8 +323,25 @@ private class FixtureCalendarTrace {
 
     fun enqueue(phase: String) {
         val requestedAt = SystemClock.uptimeMillis()
-        // Avoid a new Compose idle wait or a main-thread round trip around the Save tap.
         main.post { capture(phase, requestedAt) }
+    }
+
+    fun isImeVisible(window: View): Boolean {
+        val ime = WindowInsetsCompat.Type.ime()
+        val insets = ViewCompat.getRootWindowInsets(window)
+        return window.hasWindowFocus() && insets?.isVisible(ime) == true && insets.getInsets(ime).bottom > 0
+    }
+
+    fun requireImeBeforeSave(timedOut: Boolean = false) {
+        val requestedAt = SystemClock.uptimeMillis()
+        var ready = false
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            val focusedEditorWithIme = capture("before-save", requestedAt)
+            ready = !timedOut && focusedEditorWithIme
+            val outcome = if (ready) "READY route=performClick" else "BLOCKED timedOut=$timedOut"
+            Log.i("FixtureCalendarSave", "phase=ime-gate outcome=$outcome")
+        }
+        if (!ready) throw AssertionError("BLOCKED: focused fixture date field with visible IME was not confirmed before Save")
     }
 
     private fun finish(phase: String, outcome: String) {
@@ -328,7 +355,7 @@ private class FixtureCalendarTrace {
         }.onFailure { Log.w("FixtureCalendarSave", "phase=$phase collection=${it.javaClass.simpleName}") }
     }
 
-    private fun capture(phase: String, requestedAt: Long) {
+    private fun capture(phase: String, requestedAt: Long): Boolean {
         val capturedAt = SystemClock.uptimeMillis()
         fun record(message: String) {
             lines += "phase=$phase requestedAt=$requestedAt capturedAt=$capturedAt $message"
@@ -349,13 +376,15 @@ private class FixtureCalendarTrace {
             record("fixture scenario=${demo.scenario} gardenEditionOverride=${garden in library.editions} " +
                 "analyticsEdited=${library.analyticsEdited} gardenSamples=[$samples]")
         }.onFailure { record("fixtureUnavailable=${it.javaClass.simpleName}") }
-        runCatching { captureWindows(activity, ::record) }
+        return runCatching { captureWindows(activity, ::record) }
             .onFailure { record("windowsUnavailable=${it.javaClass.simpleName}") }
+            .getOrDefault(false)
     }
 
-    private fun captureWindows(activity: FixtureActivity?, record: (String) -> Unit) {
+    private fun captureWindows(activity: FixtureActivity?, record: (String) -> Unit): Boolean {
         val windows = WindowInspector.getGlobalWindowViews()
         record("windowCount=${windows.size}")
+        var focusedEditorWithIme = false
         windows.forEachIndexed { index, window ->
             val ime = WindowInsetsCompat.Type.ime()
             val insets = ViewCompat.getRootWindowInsets(window)
@@ -375,6 +404,14 @@ private class FixtureCalendarTrace {
                 val nodes = root.semanticsOwner.unmergedRootSemanticsNode.descendants().toList()
                 val form = nodes.firstOrNull { it.config.getOrNull(SemanticsProperties.TestTag) == formTag }
                 val formViewport = form?.clippedScreenBounds()?.intersect(viewport)
+                if (form != null && window.hasWindowFocus() && root.view.isShown &&
+                    imeVisible == true && (imeBottom ?: 0) > 0 && form.descendants().any { node ->
+                        node.config.getOrNull(SemanticsProperties.TestTag) == "reading-record-date" &&
+                            node.config.getOrNull(SemanticsProperties.Focused) == true
+                    }
+                ) {
+                    focusedEditorWithIme = true
+                }
                 for (node in nodes) {
                     val semantics = node.config
                     val tag = semantics.getOrNull(SemanticsProperties.TestTag)
@@ -399,6 +436,7 @@ private class FixtureCalendarTrace {
                 }
             }
         }
+        return focusedEditorWithIme
     }
 
     private fun SemanticsNode.clippedScreenBounds(): Rect =

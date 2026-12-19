@@ -1,0 +1,181 @@
+name: F-15 API 35 fixture calendar Save with visible IME
+on:
+  push:
+    branches: [codex/f15-fixture-calendar-save-open-ime-api35]
+
+permissions:
+  contents: read
+
+jobs:
+  calendar:
+    name: Android 15 / API 35 / one fixture calendar method
+    if: >-
+      github.event_name == 'push' && github.event.created && github.run_attempt == 1 &&
+      github.ref == 'refs/heads/codex/f15-fixture-calendar-save-open-ime-api35' &&
+      github.repository == 'GlebSkorobogatov/reading-journal-android-public' &&
+      github.actor == github.repository_owner
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: bash
+    env:
+      BASE_SHA: 7456b3d26e8dda9b484f59041bcc36e630f53fa2
+      TEST_CASE: ru.gleb.readingjournal.AnalyticsFlowTest#dayEditUpdatesOnlyTheChosenSampleAndKeepsTheDayOpen
+      EVIDENCE: app/build/fixture-calendar-save-open-ime-api35
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Record revision and verify the test-only scope
+        run: |
+          mkdir -p "$EVIDENCE"
+          printf 'Run %s, attempt %s\nBase SHA %s\nTest SHA %s\nSelected %s\n' \
+            "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$BASE_SHA" "$GITHUB_SHA" "$TEST_CASE" | tee "$EVIDENCE/run.txt"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^)" = "$BASE_SHA"
+          expected=(
+            .github/workflows/f15-fixture-calendar-save-open-ime-api35.yml
+            app/src/androidTest/java/ru/gleb/readingjournal/AnalyticsFlowTest.kt
+          )
+          test "$(git diff --name-only "$BASE_SHA" HEAD)" = "$(printf '%s\n' "${expected[@]}")"
+          git diff --check "$BASE_SHA" HEAD
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: '17.0.21+9'
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
+        with:
+          cache-read-only: true
+      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
+        with:
+          cmdline-tools-version: '16111833'
+          packages: ''
+      - run: android --no-metrics --sdk="$ANDROID_HOME" sdk install platform-tools platforms/android-37.0 build-tools/36.0.0
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Prepare the single instrumentation session
+        run: |
+          cat > "$RUNNER_TEMP/fixture-calendar-api35.sh" <<'BASH'
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git diff --exit-code HEAD -- .
+          test "$(adb devices | awk 'NR > 1 && $2 == "device" { count++ } END { print count+0 }')" = 1
+          api="$(adb shell getprop ro.build.version.sdk | tr -d '\r')"
+          printf 'Android API %s\n' "$api" | tee -a "$EVIDENCE/run.txt"
+          test "$api" = 35
+          tags=(FixtureCalendarSave:V ImeTracker:V TestRunner:V)
+          adb logcat -v threadtime -s "${tags[@]}" > "$EVIDENCE/logcat-live.txt" 2>&1 &
+          logcat_pid=$!
+          finish() {
+            local status=$?
+            trap - EXIT
+            printf 'Gradle exit status %s\n' "$status" > "$EVIDENCE/gradle-exit.txt"
+            timeout 15s adb logcat -d -v threadtime -s "${tags[@]}" > "$EVIDENCE/logcat-dump.txt" 2>&1 || true
+            kill "$logcat_pid" 2>/dev/null || true
+            wait "$logcat_pid" 2>/dev/null || true
+            exit "$status"
+          }
+          trap finish EXIT
+          ./gradlew :app:connectedDebugAndroidTest --console=plain \
+            "-Pandroid.testInstrumentationRunnerArguments.class=$TEST_CASE" |& tee "$EVIDENCE/connected-debug.log"
+          BASH
+      - name: Run the fixture calendar method once
+        id: suite
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
+        with:
+          emulator-build: '16863232'
+          api-level: 35
+          arch: x86_64
+          target: default
+          profile: pixel_2
+          disable-animations: false
+          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -camera-back none -no-metrics -wipe-data -no-snapshot
+          script: bash "$RUNNER_TEMP/fixture-calendar-api35.sh"
+      - name: Report exact JUnit membership, the IME gate and fixture state
+        if: always()
+        env:
+          SUITE_OUTCOME: ${{ steps.suite.outcome }}
+        run: |
+          mkdir -p "$EVIDENCE"
+          python3 - <<'PY' 2>&1 | tee "$EVIDENCE/result.txt" "$GITHUB_STEP_SUMMARY"
+          import os
+          from pathlib import Path
+          import re
+          import sys
+          import xml.etree.ElementTree as ET
+
+          evidence = Path(os.environ["EVIDENCE"])
+          expected = os.environ["TEST_CASE"]
+          if not (evidence / "run.txt").is_file():
+              print(f'Test SHA {os.environ["GITHUB_SHA"]}\nSelected {expected}')
+          for name in ("run.txt", "gradle-exit.txt"):
+              path = evidence / name
+              if path.is_file():
+                  print(path.read_text().strip())
+
+          results = Path("app/build/outputs/androidTest-results/connected/debug")
+          cases = [case for report in sorted(results.rglob("TEST-*.xml")) for case in ET.parse(report).iter("testcase")]
+          names = [f'{case.get("classname")}#{case.get("name")}' for case in cases]
+          print(f"JUnit count: {len(cases)}")
+          statuses = []
+          for name, case in zip(names, cases, strict=True):
+              status = next((tag for tag in ("failure", "error", "skipped") if case.find(tag) is not None), "pass")
+              statuses.append(status)
+              print(f"JUnit {status.upper()} {name}")
+
+          event = re.compile(r"TestRunner: (started|finished): ([^( ]+)\(([^)]+)\)")
+          captures = []
+          for path in sorted(evidence.glob("logcat-*.txt")):
+              lines = path.read_text(errors="replace").splitlines()
+              events = [(action, f"{klass}#{method}") for action, method, klass in event.findall("\n".join(lines))]
+              trace = [line.split("FixtureCalendarSave: ", 1)[1] for line in lines if "FixtureCalendarSave: " in line]
+              captures.append((events, trace))
+          events, trace = max(captures, key=lambda item: (len(item[0]), len(item[1])), default=([], []))
+          for action, name in events:
+              print(f"Runner {action} {name}")
+          gate = [line for line in trace if line.startswith("phase=ime-gate ")]
+          for line in trace:
+              if any(key in line for key in ("phase=ime-gate ", "imeBottom=", "gardenSamples=", " tag=details-heading ",
+                                             " tag=details-pages ", " tag=reading-record-date ", " saveBounds=", " outcome=")):
+                  print(line)
+
+          blocked = len(gate) == 1 and gate[0].startswith("phase=ime-gate outcome=BLOCKED")
+          if not cases:
+              if blocked:
+                  sys.exit("BLOCKED: the IME gate prevented Save. No JUnit case was recorded.")
+              sys.exit("NOT RUN: no JUnit case was recorded. See the emulator and Gradle steps.")
+          if names != [expected] or events != [("started", expected), ("finished", expected)]:
+              sys.exit("FAIL: could not verify exactly one execution of the selected method.")
+          if blocked:
+              sys.exit("BLOCKED: focused editor and visible IME were not confirmed. Save was not invoked.")
+          if gate != ["phase=ime-gate outcome=READY route=performClick"]:
+              sys.exit("NOT RUN with confirmed IME: no unique READY gate was recorded. See the JUnit outcome above.")
+          if statuses != ["pass"] or os.environ["SUITE_OUTCOME"] != "success":
+              sys.exit("FAIL: selected method reached the IME gate. See JUnit and the Save trace above.")
+          if not any(line.startswith("phase=save-returned ") for line in trace):
+              sys.exit("FAIL: missing Save return trace.")
+
+          for phase, day, pages in (("source-day-asserted", 17, 12), ("PASS", 16, 36)):
+              panel = [line for line in trace if line.startswith(f"phase={phase} ")]
+              day_ok = any(" tag=details-heading " in line and f"text=[{day} ноября 2026 г.]" in line for line in panel)
+              pages_ok = any(" tag=details-pages " in line and f" · {pages} стр.]" in line for line in panel)
+              if not (day_ok and pages_ok):
+                  sys.exit(f"FAIL: missing fixture panel for {day} November / {pages} pages.")
+              print(f"Fixture {day} November / {pages} pages confirmed")
+          print(f"PASS: one case with the visible IME gate, {expected}")
+          PY
+      - name: Upload raw logs and JUnit results
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: f15-fixture-calendar-save-open-ime-api35
+          path: |
+            app/build/fixture-calendar-save-open-ime-api35/
+            app/build/outputs/androidTest-results/connected/debug/**/TEST-*.xml
+          retention-days: 7
+          if-no-files-found: error
