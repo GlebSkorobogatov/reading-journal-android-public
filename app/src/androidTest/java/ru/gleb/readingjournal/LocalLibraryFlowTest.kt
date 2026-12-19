@@ -546,7 +546,12 @@ class LocalLibraryFlowTest {
                 val state = model.state.value
                 "catalogBooks=${state?.editions?.keys} offer=${state?.library?.rangeOffer} error=${model.error.value}"
             }
-            val snapshot = JournalDatabase.open(context).use { db -> runBlocking { db.backupSnapshot() } }
+            val db = JournalDatabase.open(context)
+            val snapshot = try {
+                runBlocking { db.backupSnapshot() }
+            } finally {
+                db.close()
+            }
             val bookIds = snapshot.books.filter { it.title == "Тихий меридиан" }.map { it.id }
             val cycles = snapshot.cycles.filter { it.bookId in bookIds }.map { "${it.status} anchor=${it.initialAnchor}" }
             "$catalog RoomBooks=$bookIds RoomCycles=$cycles"
