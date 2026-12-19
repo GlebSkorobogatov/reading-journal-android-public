@@ -71,7 +71,8 @@ def plan(mode, policy, scope_paths, delta_paths):
     # An unknown comparison never enables a skip. A full request always rebuilds.
     android = mode == 'full' or delta_paths is None or not documentation_only(delta_paths)
     return {'android': str(android).lower(), 'minimum_jvm': str(policy['minimum_jvm']),
-            'minimum_compose': str(policy['minimum_compose']), 'apis': json.dumps(policy['compose_apis'])}
+            'minimum_compose': str(policy['minimum_compose']), 'apis': json.dumps(policy['compose_apis']),
+            'full_apis': json.dumps([api for api in policy['compose_apis'] if api != 36])}
 
 
 def main():

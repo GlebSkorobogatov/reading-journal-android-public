@@ -44,17 +44,17 @@ python3 -m unittest discover -s .github/scripts -p 'test_*.py' -v
 git diff --check
 ```
 
-Полный instrumentation suite запускается на отдельном эмуляторе с синтетическими данными для каждого API 34, 35 и 36.
+Локально instrumentation suite запускается на изолированном эмуляторе с синтетическими данными.
 
 ```sh
 ./gradlew :app:connectedDebugAndroidTest -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true
-python3 .github/scripts/verify_test_results.py app/build/outputs/androidTest-results/connected/debug --minimum 153
+python3 .github/scripts/verify_test_results.py app/build/outputs/androidTest-results/connected/debug --minimum 268
 ```
 
 Файл debug APK — `app/build/outputs/apk/debug/app-debug.apk`. applicationId `ru.gleb.readingjournal`, versionName **0.6.0-functional-integration**, versionCode **16**. История принятых сборок хранится в отчётах этапов. Для Windows использовать `gradlew.bat` и Python 3.12+. Debug и release открывают локальную библиотеку. Инструментальные тесты используют отдельный APK и требуют изолированного профиля без данных.
 
 ## CI и приёмка
 
-[Правила CI](docs/CI.md) описывают Quick, Full Android, API 34/35/36, XML validator и Full acceptance. Действующие минимумы F-15 — 91 JVM и 153 Compose на каждом API. Полный suite запускается без фильтров. [SHA256SUMS.txt](docs/SHA256SUMS.txt) соответствует этой редакции документов.
+[Правила CI](docs/CI.md) описывают Quick, Full Android, API 34/35/36, XML validator и Full acceptance. Действующие минимумы F-15 — 91 JVM и 268 инструментальных тестов на каждом API. На API 34/35 suite выполняется целиком, на API 36 — двумя непересекающимися шардами в одном запуске Full. [SHA256SUMS.txt](docs/SHA256SUMS.txt) соответствует этой редакции документов.
 
 Ручная приёмка UI-05 выполняется владельцем на Samsung Galaxy A55. Исторические результаты сохранены в отчётах [UI-01](docs/acceptance/UI-01.md), [A55](docs/acceptance/UI-01-GALAXY-A55.md) и [REV-01](docs/acceptance/REV-01.md).
