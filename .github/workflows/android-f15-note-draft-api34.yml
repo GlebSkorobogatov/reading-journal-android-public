@@ -1,0 +1,105 @@
+name: Android F-15 Note Draft API 34
+on:
+  push:
+    branches: [codex/f15-note-draft-diagnostic]
+permissions:
+  contents: read
+jobs:
+  note-draft:
+    if: >-
+      github.repository == 'GlebSkorobogatov/reading-journal-android-public' &&
+      github.event_name == 'push' && github.ref == 'refs/heads/codex/f15-note-draft-diagnostic' &&
+      github.event.created && github.run_attempt == '1' && !github.event.repository.private &&
+      github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      CANDIDATE_SHA: 278b39cf351c7bd7a5f1b1e11df422c7a94bcfd5
+      TARGET_TEST: 'ru.gleb.readingjournal.LocalLibraryFlowTest#localNotesSearchCopyDiscardAndConfirmedDeletionThroughLauncher'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify the diagnostic revision
+        shell: bash
+        run: |
+          mkdir -p api34-evidence
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^)" = "$CANDIDATE_SHA"
+          git diff --exit-code "$CANDIDATE_SHA" HEAD -- app
+          git diff --check "$CANDIDATE_SHA" HEAD
+          python3 .github/scripts/verify_docs.py
+          printf '%s\n' "$GITHUB_SHA" > api34-evidence/source-sha.txt
+          printf '%s\n' "$CANDIDATE_SHA" > api34-evidence/candidate-sha.txt
+          printf '%s\n' "$GITHUB_RUN_ATTEMPT" > api34-evidence/attempt.txt
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: '17.0.21+9'
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
+        with:
+          cache-read-only: true
+      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
+        with:
+          cmdline-tools-version: '16111833'
+          packages: ''
+      - run: android --no-metrics --sdk="$ANDROID_HOME" sdk install platform-tools platforms/android-37.1 build-tools/36.0.0
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --settle --name-match=kvm
+          test -r /dev/kvm && test -w /dev/kvm
+      - name: Run the note draft method on API 34
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
+        with:
+          emulator-build: '16863232'
+          api-level: 34
+          arch: x86_64
+          target: default
+          profile: pixel_2
+          disable-linux-hw-accel: false
+          disable-animations: false
+          emulator-options: -accel on -no-window -gpu swiftshader -noaudio -no-boot-anim -camera-back none -no-metrics -wipe-data -no-snapshot
+          script: |
+            bash -o pipefail -c 'adb shell getprop ro.build.version.sdk | tr -d "\r" | tee api34-evidence/api-level.txt'
+            grep -Fxq 34 api34-evidence/api-level.txt
+            bash -o pipefail -c 'status=0; ./gradlew :app:connectedDebugAndroidTest --console=plain -Pandroid.testInstrumentationRunnerArguments.class="$TARGET_TEST" 2>&1 | tee api34-evidence/connected-debug.log || status=$?; adb logcat -d -v threadtime -s NoteDraftDiagnostic:I "*:S" 2>&1 | tee api34-evidence/note-draft.log || exit 1; exit "$status"'
+      - name: Verify the exact JUnit result and diagnostic checkpoints
+        if: always()
+        shell: bash
+        run: |
+          PYTHONPATH=.github/scripts python3 - <<'PY' 2>&1 | tee api34-evidence/junit-summary.txt
+          from contextlib import redirect_stdout
+          from io import StringIO
+          import os
+          from pathlib import Path
+          from verify_test_results import verify
+
+          expected = {tuple(os.environ['TARGET_TEST'].split('#'))}
+          with redirect_stdout(StringIO()):
+              actual = verify(Path('app/build/outputs/androidTest-results/connected/debug'), 1, exact=True)
+          if actual != expected:
+              raise SystemExit(f'Expected {expected}, found {actual}')
+          prefix = f"sha={os.environ['GITHUB_SHA']} "
+          log = Path('api34-evidence/note-draft.log').read_text()
+          checkpoints = [line.split(prefix, 1)[1] for line in log.splitlines() if prefix in line]
+          if checkpoints != ['before recreate: replacement', 'after recreate: replacement',
+                             'saved note after discard: original']:
+              raise SystemExit(f'Unexpected note draft checkpoints: {checkpoints}')
+          print(f"PASS: exactly one test, 0 failed, 0 errors, 0 skipped: {os.environ['TARGET_TEST']}")
+          print(*checkpoints, sep='\n')
+          PY
+      - name: Upload run evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: note-draft-api34-${{ github.sha }}-attempt-${{ github.run_attempt }}
+          path: |
+            api34-evidence/
+            app/build/outputs/androidTest-results/connected/debug/**/TEST-*.xml
+            app/build/outputs/androidTest-results/connected/debug/**/logcat-*localNotesSearchCopyDiscardAndConfirmedDeletionThroughLauncher.txt
+          retention-days: 7
+          if-no-files-found: error
