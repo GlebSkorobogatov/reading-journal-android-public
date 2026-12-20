@@ -278,6 +278,7 @@ docs/acceptance/F-12.md
 docs/acceptance/F-13.md
 docs/acceptance/F-14.md
 docs/acceptance/F-15-ANDROID-14.md
+docs/acceptance/F-15-ANDROID-15-CI.md
 docs/acceptance/F-15.md
 docs/acceptance/FIX-01.md
 docs/acceptance/MIGRATION-01.md

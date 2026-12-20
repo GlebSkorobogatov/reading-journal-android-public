@@ -27,6 +27,8 @@ def verify(directory, minimum, *, exact=False):
         suites = list(root.iter('testsuite'))
         if not suites:
             raise ValueError(f'No JUnit suites in {path}; root={root.tag}, attributes={root.attrib}')
+        if exact and len(cases) != sum(len(suite.findall('testcase')) for suite in suites):
+            raise ValueError(f'JUnit test case outside a suite in {path}')
         containers = [root, *suites] if root.tag == 'testsuites' else suites
         for container in containers:
             actual = len(list(container.iter('testcase')))
@@ -42,8 +44,8 @@ def verify(directory, minimum, *, exact=False):
         for case in cases:
             identity = (case.get('classname'), case.get('name'))
             if exact:
-                if not all(value and value.strip() for value in identity):
-                    raise ValueError(f'Absent JUnit test identity in {path}')
+                if not all(value and value == value.strip() for value in identity):
+                    raise ValueError(f'Absent or invalid JUnit test identity in {path}')
                 if identity in identities:
                     raise ValueError(f'Duplicate JUnit test {identity} in {path}')
                 identities.add(identity)

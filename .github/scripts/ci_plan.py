@@ -9,6 +9,7 @@ import subprocess
 ROOT_DOCS = {'README.md', 'AGENTS.md', 'PRD.md', 'ARCHITECTURE.md',
              'UI_DESIGN_SPEC.md', 'IMPLEMENTATION_PLAN.md', 'TEST_PLAN.md'}
 MIN_COMPOSE_API = 34
+SHARDED_APIS = (35, 36)
 
 
 def documentation_only(paths):
@@ -31,7 +32,7 @@ def validate_policy(policy, previous=None):
         raise ValueError('Invalid API matrix')
     previous_apis = set(previous['compose_apis']) if previous else set()
     # API 34 replaces API 26 for the Reading Journal's Android 14 minimum.
-    required = {MIN_COMPOSE_API, 35, 36} | (previous_apis - {26})
+    required = {MIN_COMPOSE_API, *SHARDED_APIS} | (previous_apis - {26})
     if not required <= set(apis):
         raise ValueError('Required API removed')
     if not policy.get('task') or not policy.get('allowed_prefixes') or not policy.get('allowed_files'):
@@ -72,7 +73,7 @@ def plan(mode, policy, scope_paths, delta_paths):
     android = mode == 'full' or delta_paths is None or not documentation_only(delta_paths)
     return {'android': str(android).lower(), 'minimum_jvm': str(policy['minimum_jvm']),
             'minimum_compose': str(policy['minimum_compose']), 'apis': json.dumps(policy['compose_apis']),
-            'full_apis': json.dumps([api for api in policy['compose_apis'] if api != 36])}
+            'full_apis': json.dumps([api for api in policy['compose_apis'] if api not in SHARDED_APIS])}
 
 
 def main():

@@ -8,7 +8,7 @@ from compose_matrix import verify_matrix
 
 
 def verify(needs):
-    if set(needs) != {'checks', 'build', 'compose', 'compose-api36'}:
+    if set(needs) != {'checks', 'build', 'compose', 'compose-api35', 'compose-api36'}:
         raise ValueError('Full job set is incomplete')
     if any(job.get('result') != 'success' for job in needs.values()):
         raise ValueError('Full acceptance BLOCKED: missing, skipped, failed or cancelled job')

@@ -54,8 +54,19 @@ jobs:
       api: ${{ matrix.api }}
       shard: full
       minimum: ${{ fromJSON(needs.checks.outputs.minimum_compose) }}
+  compose-api35:
+    needs: [checks, build, compose]
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [early, late]
+    uses: ./.github/workflows/android-compose.yml
+    with:
+      api: 35
+      shard: ${{ matrix.shard }}
+      minimum: ${{ fromJSON(needs.checks.outputs.minimum_compose) }}
   compose-api36:
-    needs: [checks, compose]
+    needs: [checks, build, compose, compose-api35]
     strategy:
       fail-fast: false
       matrix:
@@ -67,7 +78,7 @@ jobs:
       minimum: ${{ fromJSON(needs.checks.outputs.minimum_compose) }}
   full-acceptance:
     name: Full acceptance
-    needs: [checks, build, compose, compose-api36]
+    needs: [checks, build, compose, compose-api35, compose-api36]
     if: ${{ always() && !github.event.repository.private }}
     runs-on: ubuntu-24.04
     timeout-minutes: 2

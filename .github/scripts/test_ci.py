@@ -66,9 +66,9 @@ class Decisions(unittest.TestCase):
             with self.subTest(key=key), self.assertRaises(ValueError):
                 ci.validate_policy(POLICY, previous)
 
-    def test_full_api_matrix_shards_only_api_36(self):
+    def test_full_api_matrix_shards_api_35_and_api_36(self):
         plan = ci.plan('full', {**POLICY, 'compose_apis': [34, 35, 36, 37]}, [], [])
-        self.assertEqual(json.loads(plan['full_apis']), [34, 35, 37])
+        self.assertEqual(json.loads(plan['full_apis']), [34, 37])
 
     def test_api_34_replaces_26_and_preserves_other_base_apis(self):
         previous = {**POLICY, 'compose_apis': [26, 35, 36]}
@@ -83,7 +83,8 @@ class Decisions(unittest.TestCase):
             ci.validate_policy(POLICY, extended)
 
     def test_full_gate_rejects_skips_failures_cancellation_and_missing_jobs(self):
-        success = {k: {'result': 'success'} for k in ['checks', 'build', 'compose', 'compose-api36']}
+        success = {k: {'result': 'success'} for k in
+                   ('checks', 'build', 'compose', 'compose-api35', 'compose-api36')}
         gate.verify(success)
         for job in success:
             for value in ['skipped', 'failure', 'cancelled', None]:
@@ -275,10 +276,10 @@ class ComposeMatrix(unittest.TestCase):
         return destination
 
     def complete_matrix(self):
-        for api in (34, 35):
-            self.package(api, 'full', self.suite)
-        for shard, tests in compose_matrix.partition(self.suite).items():
-            self.package(36, shard, tests)
+        self.package(34, 'full', self.suite)
+        for api in (35, 36):
+            for shard, tests in compose_matrix.partition(self.suite).items():
+                self.package(api, shard, tests)
 
     def verify(self, apis=(34, 35, 36), minimum=2):
         compose_matrix.verify_matrix(apis, minimum)
@@ -296,7 +297,7 @@ class ComposeMatrix(unittest.TestCase):
 
     def test_missing_and_unexpected_artifacts_are_rejected(self):
         self.complete_matrix()
-        path = self.artifacts / compose_matrix.artifact_name(36, 'late')
+        path = self.artifacts / compose_matrix.artifact_name(35, 'late')
         swapped = path.rename(self.artifacts / 'unrelated-result')
         with self.assertRaisesRegex(ValueError, 'artifact set'):
             self.verify()
@@ -307,7 +308,7 @@ class ComposeMatrix(unittest.TestCase):
 
     def test_other_attempt_head_api_or_shard_is_rejected(self):
         self.complete_matrix()
-        path = self.artifacts / compose_matrix.artifact_name(36, 'late') / 'evidence.json'
+        path = self.artifacts / compose_matrix.artifact_name(35, 'late') / 'evidence.json'
         good = json.loads(path.read_text())
         for wrong in ({'attempt': '2'}, {'head': 'b' * 40}, {'run': '999'},
                       {'api': 34}, {'shard': 'early'}):
@@ -317,7 +318,7 @@ class ComposeMatrix(unittest.TestCase):
 
     def test_missing_or_substituted_xml_is_rejected(self):
         self.complete_matrix()
-        path = self.artifacts / compose_matrix.artifact_name(36, 'late') / 'TEST-0.xml'
+        path = self.artifacts / compose_matrix.artifact_name(35, 'late') / 'TEST-0.xml'
         path.write_text(path.read_text().replace('save', 'different'))
         with self.assertRaisesRegex(ValueError, 'provenance'):
             self.verify()
@@ -325,46 +326,74 @@ class ComposeMatrix(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'provenance'):
             self.verify()
 
+    def test_reference_rejects_malformed_and_misplaced_cases_with_matching_hashes(self):
+        self.complete_matrix()
+        directory = self.artifacts / compose_matrix.artifact_name(34, 'full')
+        manifest_path = directory / 'evidence.json'
+        manifest = json.loads(manifest_path.read_text())
+        xml = directory / 'TEST-0.xml'
+        xml.write_text('<testsuites>')
+        manifest_path.write_text(json.dumps({**manifest, 'files': compose_matrix.hashes(directory)}))
+        with self.assertRaises(ET.ParseError):
+            self.verify()
+        xml.write_text('<testsuites><testsuite tests="0"/><testcase name="orphan"/></testsuites>')
+        manifest_path.write_text(json.dumps({**manifest, 'files': compose_matrix.hashes(directory)}))
+        with self.assertRaisesRegex(ValueError, 'outside a suite'):
+            self.verify()
+
     def test_equal_counts_cannot_replace_the_full_or_shard_test_sets(self):
         self.complete_matrix()
         unexpected = ('ru.gleb.readingjournal.LibraryTest', 'unexpected')
-        self.package(35, 'full', {self.EARLY, unexpected})
-        with self.assertRaisesRegex(ValueError, 'API 35: missing'):
-            self.verify()
-        self.package(35, 'full', self.suite)
-        for cases in ({unexpected}, {self.EARLY}, {self.LATE, unexpected}):
-            with self.subTest(cases=cases), self.assertRaisesRegex(ValueError, 'API 36/late:'):
-                self.package(36, 'late', cases)
-                self.verify()
+        for api in (35, 36):
+            for cases in ({unexpected}, {self.EARLY}, {self.LATE, unexpected}):
+                with self.subTest(api=api, cases=cases), self.assertRaisesRegex(ValueError, f'API {api}/late:'):
+                    self.package(api, 'late', cases)
+                    self.verify()
+            self.package(api, 'late', {self.LATE})
 
     def test_duplicate_identity_missing_identity_and_bad_outcomes_are_rejected(self):
         self.complete_matrix()
         for cases, outcome, error in [
             ([self.LATE, self.LATE], None, 'Duplicate'),
-            ([(None, 'save')], None, 'Absent JUnit test identity'),
+            ([(None, 'save')], None, 'invalid JUnit test identity'),
+            ([(self.LATE[0], 'save ')], None, 'invalid JUnit test identity'),
             ([], None, 'Only 0 tests'),
             ([self.LATE], 'skipped', 'unsuccessful'),
             ([self.LATE], 'error', 'unsuccessful'),
             ([self.LATE], 'failure', 'unsuccessful'),
         ]:
             with self.subTest(cases=cases, outcome=outcome), self.assertRaisesRegex(ValueError, error):
-                self.package(36, 'late', cases, outcome)
+                self.package(35, 'late', cases, outcome)
                 self.verify()
 
-    def test_shard_never_executes_an_unfiltered_api_36_command_and_does_not_retry(self):
+    def test_both_apis_run_shards_once_with_the_same_filters(self):
         self.complete_matrix()
         self.results.joinpath('TEST-fixture.xml').unlink()
         self.results.rmdir()
         devices = 'List of devices attached\nemulator-5554\tdevice\n'
-        with patch.object(compose_matrix.subprocess, 'check_output', side_effect=[devices, '36']), \
-                patch.object(compose_matrix.subprocess, 'run', side_effect=subprocess.CalledProcessError(1, 'fixture')) as run:
-            with self.assertRaises(subprocess.CalledProcessError):
-                compose_matrix.run(36, 'early', 2)
-        run.assert_called_once()
-        command = run.call_args.args[0]
-        self.assertIn(':app:connectedDebugAndroidTest', command)
-        self.assertTrue(command[-1].endswith('class=ru.gleb.readingjournal.BookTabsTest'))
+        for api in (35, 36):
+            for shard, argument in [('early', 'class'), ('late', 'notClass')]:
+                with self.subTest(api=api, shard=shard), \
+                        patch.object(compose_matrix.subprocess, 'check_output', side_effect=[devices, str(api)]), \
+                        patch.object(compose_matrix.subprocess, 'run', side_effect=subprocess.CalledProcessError(1, 'fixture')) as run:
+                    with self.assertRaises(subprocess.CalledProcessError):
+                        compose_matrix.run(api, shard, 2)
+                    run.assert_called_once()
+                    command = run.call_args.args[0]
+                    self.assertIn(':app:connectedDebugAndroidTest', command)
+                    self.assertTrue(command[-1].endswith(f'.{argument}=ru.gleb.readingjournal.BookTabsTest'))
         self.assertFalse(self.evidence.exists())
+
+    def test_api_36_requires_both_valid_api_35_shards(self):
+        self.complete_matrix()
+        missing = self.artifacts / compose_matrix.artifact_name(35, 'late')
+        missing.rename(self.root / missing.name)
+        self.assertEqual(compose_matrix.shard_expectations(35, 2), compose_matrix.partition(self.suite))
+        with self.assertRaises(FileNotFoundError):
+            compose_matrix.shard_expectations(36, 2)
+        self.package(35, 'late', {self.EARLY})
+        with self.assertRaisesRegex(ValueError, 'API 35/late:'):
+            compose_matrix.shard_expectations(36, 2)
 
     def test_refuses_stale_results_or_wrong_emulator_api(self):
         with self.assertRaisesRegex(ValueError, 'pre-existing'):

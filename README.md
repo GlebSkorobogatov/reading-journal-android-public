@@ -55,6 +55,6 @@ python3 .github/scripts/verify_test_results.py app/build/outputs/androidTest-res
 
 ## CI и приёмка
 
-[Правила CI](docs/CI.md) описывают Quick, Full Android, API 34/35/36, XML validator и Full acceptance. Действующие минимумы F-15 — 91 JVM и 268 инструментальных тестов на каждом API. На API 34/35 suite выполняется целиком, на API 36 — двумя непересекающимися шардами в одном запуске Full. [SHA256SUMS.txt](docs/SHA256SUMS.txt) соответствует этой редакции документов.
+[Правила CI](docs/CI.md) описывают Quick, Full Android, API 34/35/36, XML validator и Full acceptance. Действующие минимумы F-15 — 91 JVM и 268 инструментальных тестов на каждом API. API 34 выполняет весь набор. API 35 и API 36 выполняют его двумя непересекающимися группами на каждом API по эталонному JUnit API 34 из той же попытки Full. [SHA256SUMS.txt](docs/SHA256SUMS.txt) соответствует этой редакции документов.
 
 Ручная приёмка UI-05 выполняется владельцем на Samsung Galaxy A55. Исторические результаты сохранены в отчётах [UI-01](docs/acceptance/UI-01.md), [A55](docs/acceptance/UI-01-GALAXY-A55.md) и [REV-01](docs/acceptance/REV-01.md).
