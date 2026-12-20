@@ -18,12 +18,16 @@ class AccessibilityMatrixTest {
     @get:Rule val rule = createAndroidComposeRule<FixtureActivity>()
     @Test fun themesAtAllRequiredFontScales() {
         val originalScale = rule.activity.resources.configuration.fontScale
+        val diagnostics = F15UiDiagnostics(rule, { rule.activity }, "font-scale")
         try {
             for (theme in listOf(ThemeMode.LIGHT, ThemeMode.DARK)) {
                 for (fontScale in listOf(1f, 1.3f, 1.5f, 2f)) {
                     systemFontScale(fontScale)
                     rule.waitUntil(30_000) { abs(rule.activity.resources.configuration.fontScale - fontScale) < 0.01f }
-                    rule.onNode(hasContentDescription("Библиотека") and hasClickAction()).performClick()
+                    val libraryTab = hasContentDescription("Библиотека") and hasClickAction()
+                    diagnostics.click("${theme.name}-$fontScale-library", rule.onNode(libraryTab),
+                        "chrome-title", "root-pager", "reading-feed", "library-screen", "library-scroll", "library-search",
+                        "theme-false", "theme-true", extra = libraryTab or hasText("Библиотека") or hasText("Читаю сейчас"))
                     rule.onNodeWithTag("library-search").assertIsDisplayed()
                     rule.onNodeWithContentDescription("Настройки").performClick()
                     rule.onNode(hasText(theme.label, substring = true) and hasClickAction()).performScrollTo().performClick()

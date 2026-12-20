@@ -1,0 +1,108 @@
+name: Android F-15 CI 50 diagnostics
+on:
+  push:
+    branches: [codex/f15-ci50-targeted-diagnostics]
+
+permissions:
+  contents: read
+
+jobs:
+  instrumentation:
+    name: Targeted Android API ${{ matrix.api }}
+    if: >-
+      ${{ github.repository == 'GlebSkorobogatov/reading-journal-android-public' &&
+          !github.event.repository.private && github.event.created &&
+          !github.event.deleted && github.run_attempt == '1' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - api: 34
+            selectors: 'ru.gleb.readingjournal.AccessibilityMatrixTest#themesAtAllRequiredFontScales,ru.gleb.readingjournal.AnalyticsFlowTest#dayEditUpdatesOnlyTheChosenSampleAndKeepsTheDayOpen,ru.gleb.readingjournal.BookReadingCyclesTest#changingAnArchivedCyclesYearKeepsTheSameSelectionAndEmptyHistory'
+          - api: 35
+            selectors: 'ru.gleb.readingjournal.ReadingRecordFlowTest#sharedFormValidatesAndSavesFromHomeAndReturnsToBookOnCancel'
+    steps:
+      - name: Require explicit owner request
+        env:
+          ACTOR: ${{ github.actor }}
+          OWNER: ${{ github.repository_owner }}
+          TRIGGERING_ACTOR: ${{ github.triggering_actor }}
+        run: test "$ACTOR" = "$OWNER" && test "$TRIGGERING_ACTOR" = "$OWNER"
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify checkout
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^)" = b37159bd8958a999d77d61f0e49c67c664287596
+          git diff --check HEAD^ HEAD
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: '17.0.21+9'
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
+        with:
+          cache-read-only: true
+      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
+        with:
+          cmdline-tools-version: '16111833'
+          packages: ''
+      - run: android --no-metrics --sdk="$ANDROID_HOME" sdk install platform-tools platforms/android-37.0 build-tools/36.0.0
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          test -r /dev/kvm && test -w /dev/kvm
+      - name: Run the selected methods once
+        id: instrumentation
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
+        env:
+          SELECTORS: ${{ matrix.selectors }}
+        with:
+          emulator-build: '16863232'
+          api-level: ${{ matrix.api }}
+          arch: x86_64
+          target: default
+          profile: pixel_2
+          disable-animations: false
+          emulator-options: -accel on -no-window -gpu swiftshader -noaudio -no-boot-anim -camera-back none -no-metrics -wipe-data -no-snapshot
+          pre-emulator-launch-script: '"$ANDROID_HOME/emulator/emulator" -accel-check'
+          script: >-
+            python3 .github/scripts/run_android_instrumentation.py
+            ./gradlew --no-daemon :app:connectedDebugAndroidTest
+            -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true
+            "-Pandroid.testInstrumentationRunnerArguments.class=$SELECTORS"
+      - name: Verify the exact JUnit methods
+        if: ${{ !cancelled() && steps.instrumentation.outcome != 'skipped' }}
+        env:
+          SELECTORS: ${{ matrix.selectors }}
+          PYTHONPATH: .github/scripts
+        run: |
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          from verify_test_results import verify
+
+          expected = {tuple(selector.split('#')) for selector in os.environ['SELECTORS'].split(',')}
+          actual = verify(Path('app/build/outputs/androidTest-results/connected/debug'), len(expected), exact=True)
+          if actual != expected:
+              raise SystemExit(f'Expected {sorted(expected)} but found {sorted(actual)}')
+          PY
+      - name: Upload test results and diagnostics
+        if: ${{ !cancelled() && steps.instrumentation.outcome != 'skipped' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: f15-ci50-diagnostics-api-${{ matrix.api }}
+          path: |
+            app/build/reports/androidTests/
+            app/build/outputs/androidTest-results/
+            app/build/emulator-screenshots/
+            app/build/android-diagnostics/
+            app/build/connected-debug.log
+          retention-days: 7
+          if-no-files-found: warn

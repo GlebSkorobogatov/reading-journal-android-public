@@ -115,7 +115,10 @@ class BookReadingCyclesTest {
         inReading("book-cycle-dates").performClick()
         node("start-YEAR").performScrollTo().performClick()
         node("start-year").performScrollTo().performTextReplacement("2024")
-        rule.onNodeWithText("Сохранить даты").performScrollTo().performClick()
+        val diagnostics = F15UiDiagnostics(rule, { rule.activity }, "archived-cycle-year", "atlas", 1)
+        diagnostics.click("save", rule.onNodeWithText("Сохранить даты").performScrollTo(),
+            "book-details-atlas", "book-content-reading", "book-cycle-picker", "book-tab-reading",
+            "start-year", "save-cycle-dates", extra = hasText("Начало · 2024 г.") or hasText("Даты · Цикл 1"))
 
         node("book-details-atlas").assertIsDisplayed()
         inReading("book-cycle-picker").assertTextEquals("Цикл 1")

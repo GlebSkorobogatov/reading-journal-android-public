@@ -8,6 +8,7 @@ import androidx.test.espresso.Espresso.pressBack
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -31,20 +32,27 @@ class ReadingRecordFlowTest {
 
         set("reading-record-page", "21")
         set("reading-record-date", "18.05.2020")
-        click("save-reading-record")
+        val diagnostics = F15UiDiagnostics(rule, { rule.activity }, "shared-record-cancel", "coast", 1)
+        diagnostics.click("initial-save", node("save-reading-record").performScrollTo(),
+            "record-destination-coast-coast-1", "reading-record-page", "reading-record-date", "save-reading-record",
+            "reading-feed", "book-tab-reading")
         openHome("open-coast")
         inReading("book-history-2020-05-18").assertIsDisplayed()
         text("Страницы 19–21", unmerged = true).assertExists()
         inReading("record-book-cycle").performClick()
         node("record-destination-coast-coast-1").assertIsDisplayed()
         node("reading-record-page").assertIsDisplayed()
+        val originalHistory = checkNotNull(diagnostics.cycle()).history
         set("reading-record-page", "22")
-        click("cancel-reading-record")
+        diagnostics.click("cancel", node("cancel-reading-record").performScrollTo(),
+            "record-destination-coast-coast-1", "cancel-reading-record", "reading-record-page",
+            "book-details-coast", "book-tab-reading", "book-content-reading", "book-history-2020-05-18")
         node("book-tab-reading").assertIsSelected()
         inReading("book-history-2020-05-18").assertIsDisplayed()
         inReading("book-reading-map").performClick()
         node("reading-map-1-18").assertIsDisplayed()
         node("reading-map-19-21").assertIsDisplayed()
+        assertEquals("Cancel must leave the cycle history unchanged", originalHistory, checkNotNull(diagnostics.cycle()).history)
     }
 
     @Test fun mapAddEditAndDeleteUpdateTheSameHistoryWithConfirmation() {

@@ -231,8 +231,14 @@ private fun NavGraphBuilder.bookDestinations(nav: NavHostController, findBook: (
                         applied
                     },
                     onCycleDates = { cycleId, start, end, today ->
-                        nav.currentBackStackEntry == page &&
+                        F15FixtureTapTrace.capture {
+                            "cycle dates onSave; cycle=${cycleId.value} start=$start end=$end " +
+                                "isCurrent=${nav.currentBackStackEntry == page}"
+                        }
+                        val saved = nav.currentBackStackEntry == page &&
                             updateCycle(book.id) { it.correctCycleDates(cycleId, start, end, today) }
+                        F15FixtureTapTrace.capture { "cycle dates saved=$saved" }
+                        saved
                     })
             } else {
                 UnavailableBook(nav, page)

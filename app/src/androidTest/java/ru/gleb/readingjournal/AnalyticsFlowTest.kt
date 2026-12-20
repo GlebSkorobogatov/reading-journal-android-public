@@ -199,12 +199,16 @@ class AnalyticsFlowTest {
         click("edit-garden-garden-1-0")
         node("record-destination-garden-garden-1").assertIsDisplayed()
         node("reading-record-date").performScrollTo().performTextReplacement("16.11.2026")
-        click("save-reading-record")
+        val diagnostics = F15UiDiagnostics(rule, { rule.activity }, "calendar-day-edit", "garden", 1)
+        diagnostics.click("save", node("save-reading-record").performScrollTo(),
+            "chrome-title", "record-destination-garden-garden-1", "save-reading-record", "reading-record-date",
+            "details-pages", "entry-atlas-atlas-2-1", "entry-garden-garden-1-0", "entry-garden-garden-1-1")
         node("details-pages").assertTextContains("12 стр.", substring = true)
         node("entry-atlas-atlas-2-1").assertExists()
         node("entry-garden-garden-1-0").assertDoesNotExist()
         pressBack()
         node("heat-2026-11-16").performClick()
+        diagnostics.snapshot("destination-day", "details-pages", "entry-garden-garden-1-0", "entry-garden-garden-1-1")
         node("entry-garden-garden-1-0").assertExists()
         node("entry-garden-garden-1-1").assertExists()
         node("details-pages").assertTextContains("36 стр.", substring = true)
