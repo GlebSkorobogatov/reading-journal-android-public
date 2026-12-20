@@ -82,7 +82,7 @@ internal fun AndroidComposeTestRule<*, *>.tapSaveWithOpenKeyboard(formTag: Strin
     touchscreen("tap $x $y")
 }
 
-private fun touchscreen(gesture: String) {
+internal fun touchscreen(gesture: String) {
     val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
     val output = ParcelFileDescriptor.AutoCloseInputStream(
         automation.executeShellCommand("input touchscreen $gesture"),
@@ -90,7 +90,7 @@ private fun touchscreen(gesture: String) {
     assertEquals("Android touchscreen input: $gesture", "", output)
 }
 
-private fun SemanticsNode.clippedScreenBounds(): Rect =
+internal fun SemanticsNode.clippedScreenBounds(): Rect =
     boundsInWindow.translate(positionOnScreen - positionInWindow)
 
 private data class EditorViewport(

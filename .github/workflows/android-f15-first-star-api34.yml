@@ -1,0 +1,101 @@
+name: Android F-15 First Star API 34
+on:
+  push:
+    branches: [codex/f15-first-star-api34-diagnostic]
+permissions:
+  contents: read
+jobs:
+  first-star:
+    if: ${{ github.event.created && github.run_attempt == '1' && !github.event.repository.private && github.actor == github.repository_owner }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      TARGET_TEST: ru.gleb.readingjournal.NotesFlowTest#bookReviewEditsTheSameCycleAndStarsHaveBothHalves
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Record source SHA
+        run: |
+          mkdir -p api34-evidence/frames
+          git rev-parse HEAD | tee api34-evidence/source-sha.txt
+          test "$(cat api34-evidence/source-sha.txt)" = "$GITHUB_SHA"
+          python3 .github/scripts/verify_docs.py
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: '17.0.21+9'
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
+        with:
+          cache-read-only: true
+      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
+        with:
+          cmdline-tools-version: '16111833'
+          packages: ''
+      - run: android --no-metrics --sdk="$ANDROID_HOME" sdk install platform-tools platforms/android-37.1 build-tools/36.0.0
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Run the review method and collect touchscreen evidence
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
+        with:
+          emulator-build: '16863232'
+          api-level: 34
+          arch: x86_64
+          target: default
+          profile: pixel_2
+          disable-animations: false
+          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -camera-back none -no-metrics -wipe-data -no-snapshot
+          script: >-
+            bash -euo pipefail -c '
+            adb shell getprop ro.build.version.sdk | tr -d "\r" > api34-evidence/api-level.txt;
+            grep -Fxq 34 api34-evidence/api-level.txt;
+            adb shell getprop ro.build.fingerprint > api34-evidence/fingerprint.txt;
+            adb shell wm size > api34-evidence/display.txt;
+            adb shell wm density >> api34-evidence/display.txt;
+            adb shell settings get secure default_input_method > api34-evidence/ime.txt;
+            status=0;
+            ./gradlew :app:connectedDebugAndroidTest --console=plain
+            -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true
+            -Pandroid.testInstrumentationRunnerArguments.class="$TARGET_TEST"
+            2>&1 | tee api34-evidence/connected-debug.log || status=$?;
+            timeout 25s adb logcat -d -v threadtime -s HalfStarTrace:I ImeTracker:I TestRunner:I
+            > api34-evidence/input-timeline.txt 2>&1 || status=1;
+            cat api34-evidence/input-timeline.txt;
+            for frame in 1-before 1-after 2-before 2-after; do
+              file="first-star-$frame.png";
+              if ! timeout 15s adb exec-out run-as ru.gleb.readingjournal cat "files/screenshots/$file" > "api34-evidence/frames/$file"; then
+                rm -f "api34-evidence/frames/$file";
+                printf "%s\n" "$file missing" >> api34-evidence/missing-frames.txt;
+                status=1;
+              fi;
+            done;
+            exit "$status"'
+      - name: Verify the selected JUnit method
+        if: always()
+        run: |
+          PYTHONPATH=.github/scripts python3 - <<'PY' | tee api34-evidence/junit-summary.txt
+          import os
+          from pathlib import Path
+          from verify_test_results import verify
+
+          expected = {tuple(os.environ["TARGET_TEST"].split("#"))}
+          actual = verify(Path("app/build/outputs/androidTest-results/connected/debug"), 1, exact=True)
+          if actual != expected:
+              raise SystemExit(f"Expected {expected}, found {actual}")
+          print(f"Exactly one requested method passed: {os.environ['TARGET_TEST']}")
+          PY
+      - name: Upload diagnostics
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: first-star-api34-${{ github.sha }}
+          path: |
+            api34-evidence/
+            app/build/outputs/androidTest-results/connected/debug/**/TEST-*.xml
+            app/build/outputs/androidTest-results/connected/debug/**/logcat-*.txt
+          retention-days: 7
+          if-no-files-found: error

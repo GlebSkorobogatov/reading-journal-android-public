@@ -9,6 +9,7 @@
 .github/scripts/verify_test_results.py
 .github/workflows/android-build.yml
 .github/workflows/android-compose.yml
+.github/workflows/android-f15-first-star-api34.yml
 .github/workflows/android-full.yml
 .github/workflows/android.yml
 .gitignore
@@ -41,6 +42,7 @@ app/src/androidTest/java/ru/gleb/readingjournal/BookRouteTest.kt
 app/src/androidTest/java/ru/gleb/readingjournal/BookScreenTest.kt
 app/src/androidTest/java/ru/gleb/readingjournal/BookStatisticsFlowTest.kt
 app/src/androidTest/java/ru/gleb/readingjournal/BookTouchHandoffTest.kt
+app/src/androidTest/java/ru/gleb/readingjournal/FirstStarTouchTrace.kt
 app/src/androidTest/java/ru/gleb/readingjournal/FloatingChromeScaleTest.kt
 app/src/androidTest/java/ru/gleb/readingjournal/FloatingChromeShellTest.kt
 app/src/androidTest/java/ru/gleb/readingjournal/FloatingChromeTest.kt
