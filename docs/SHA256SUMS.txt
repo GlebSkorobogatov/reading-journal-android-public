@@ -22,7 +22,7 @@ c2017543cf5a4eb3b66e05a929ad475f8e3aedf9cc50f8f4f250dbc9039b5961  docs/acceptanc
 f5872b778564d367bad6264070f82749f352441ef277a607ca2e2aacee08f932  docs/acceptance/F-13.md
 dc048d06aea903a4d8b762911731c8aff67b75c2fcf1bc3a13cc7cef86b3d50e  docs/acceptance/F-14.md
 39434764873a8a373bd9bc6bc57d38d2298d02997e30200ee3a0681a51598dfa  docs/acceptance/F-15-ANDROID-14.md
-4fbee97b5214c1849240ac0d5aaaf7d980d5c2d904a98b037fc4ed468fec35bb  docs/acceptance/F-15-ANDROID-15-CI.md
+5660aa5c11c1e0969dff64d79aa3de38b929d6385d9d99e58e80970b1a733d9f  docs/acceptance/F-15-ANDROID-15-CI.md
 3ada8d9fc5eab6d1b1dcb5c3bd244f1facfc15bfb4056406335359cb63e0d10f  docs/acceptance/F-15.md
 4feef5116146b703a035b7b17ea26cb97db4a798eb49783e2cf40f3ccba3e109  docs/acceptance/FIX-01.md
 fe9347fff47f587d7b43be5e6dd70f454f990256dcd3f438c0cd7dcaa3605c16  docs/acceptance/MIGRATION-01.md
