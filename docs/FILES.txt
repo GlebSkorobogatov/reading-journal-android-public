@@ -58,6 +58,7 @@ app/src/androidTest/java/ru/gleb/readingjournal/PreviousPagesIntegrationTest.kt
 app/src/androidTest/java/ru/gleb/readingjournal/ReadingLastCardTest.kt
 app/src/androidTest/java/ru/gleb/readingjournal/ReadingPinMenuPositionTest.kt
 app/src/androidTest/java/ru/gleb/readingjournal/ReadingRecordFlowTest.kt
+app/src/androidTest/java/ru/gleb/readingjournal/ReadingRecordTouch.kt
 app/src/androidTest/java/ru/gleb/readingjournal/RenderingTest.kt
 app/src/androidTest/java/ru/gleb/readingjournal/RootPagerTest.kt
 app/src/androidTest/java/ru/gleb/readingjournal/RootTouchHandoffTest.kt
