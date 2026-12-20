@@ -1,7 +1,7 @@
 name: Android F-15 First Star API 34
 on:
   push:
-    branches: [codex/f15-first-star-api34-diagnostic]
+    branches: [codex/f15-first-star-api34-workflow-fix]
 permissions:
   contents: read
 jobs:
@@ -49,35 +49,26 @@ jobs:
           profile: pixel_2
           disable-animations: false
           emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -camera-back none -no-metrics -wipe-data -no-snapshot
-          script: >-
-            bash -euo pipefail -c '
-            adb shell getprop ro.build.version.sdk | tr -d "\r" > api34-evidence/api-level.txt;
-            grep -Fxq 34 api34-evidence/api-level.txt;
-            adb shell getprop ro.build.fingerprint > api34-evidence/fingerprint.txt;
-            adb shell wm size > api34-evidence/display.txt;
-            adb shell wm density >> api34-evidence/display.txt;
-            adb shell settings get secure default_input_method > api34-evidence/ime.txt;
-            status=0;
-            ./gradlew :app:connectedDebugAndroidTest --console=plain
-            -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true
-            -Pandroid.testInstrumentationRunnerArguments.class="$TARGET_TEST"
-            2>&1 | tee api34-evidence/connected-debug.log || status=$?;
-            timeout 25s adb logcat -d -v threadtime -s HalfStarTrace:I ImeTracker:I TestRunner:I
-            > api34-evidence/input-timeline.txt 2>&1 || status=1;
-            cat api34-evidence/input-timeline.txt;
-            for frame in 1-before 1-after 2-before 2-after; do
-              file="first-star-$frame.png";
-              if ! timeout 15s adb exec-out run-as ru.gleb.readingjournal cat "files/screenshots/$file" > "api34-evidence/frames/$file"; then
-                rm -f "api34-evidence/frames/$file";
-                printf "%s\n" "$file missing" >> api34-evidence/missing-frames.txt;
-                status=1;
-              fi;
-            done;
-            exit "$status"'
+          # The action passes each nonempty input line to a separate sh -c.
+          script: |
+            bash -o pipefail -c 'adb shell getprop ro.build.version.sdk | tr -d "\r" > api34-evidence/api-level.txt'
+            grep -Fxq 34 api34-evidence/api-level.txt
+            adb shell getprop ro.build.fingerprint > api34-evidence/fingerprint.txt
+            adb shell wm size > api34-evidence/display.txt
+            adb shell wm density >> api34-evidence/display.txt
+            adb shell settings get secure default_input_method > api34-evidence/ime.txt
+            bash -o pipefail -c './gradlew :app:connectedDebugAndroidTest --console=plain -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true -Pandroid.testInstrumentationRunnerArguments.class="$TARGET_TEST" 2>&1 | tee api34-evidence/connected-debug.log; printf "%s\n" "$?" > api34-evidence/gradle-exit-code.txt'
+            timeout 25s adb logcat -d -v threadtime -s HalfStarTrace:I ImeTracker:I TestRunner:I > api34-evidence/input-timeline.txt 2>&1 || touch api34-evidence/logcat-capture-failed
+            cat api34-evidence/input-timeline.txt
+            for frame in 1-before 1-after 2-before 2-after; do frame_name="first-star-$frame.png"; frame_path="api34-evidence/frames/$frame_name"; timeout 15s adb exec-out run-as ru.gleb.readingjournal cat "files/screenshots/$frame_name" > "$frame_path" || { rm -f "$frame_path"; printf "%s missing\n" "$frame_name" >> api34-evidence/missing-frames.txt; }; done
+            test ! -f api34-evidence/logcat-capture-failed
+            test ! -f api34-evidence/missing-frames.txt
+            exit "$(cat api34-evidence/gradle-exit-code.txt)"
       - name: Verify the selected JUnit method
         if: always()
+        shell: bash
         run: |
-          PYTHONPATH=.github/scripts python3 - <<'PY' | tee api34-evidence/junit-summary.txt
+          PYTHONPATH=.github/scripts python3 - <<'PY' 2>&1 | tee api34-evidence/junit-summary.txt
           import os
           from pathlib import Path
           from verify_test_results import verify
