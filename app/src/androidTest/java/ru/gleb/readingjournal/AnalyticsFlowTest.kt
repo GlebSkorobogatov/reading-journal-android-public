@@ -6,15 +6,20 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.espresso.Espresso.pressBack
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import java.time.LocalDate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import ru.gleb.readingjournal.testing.FixtureActivity
+import ru.gleb.readingjournal.demo.AnalyticsDemo
 import ru.gleb.readingjournal.demo.DemoAction
 import ru.gleb.readingjournal.demo.DemoScenario
 import ru.gleb.readingjournal.demo.ReadingDemoViewModel
+import ru.gleb.readingjournal.testing.FixtureActivity
+import ru.gleb.readingjournal.ui.forms.readingCycles
+import ru.gleb.readingjournal.ui.library.LibraryViewModel
+import ru.gleb.readingjournal.ui.overview.BookId
 
 @RunWith(AndroidJUnit4::class)
 class AnalyticsFlowTest {
@@ -193,21 +198,52 @@ class AnalyticsFlowTest {
     }
 
     @Test fun dayEditUpdatesOnlyTheChosenSampleAndKeepsTheDayOpen() {
+        val formTag = "record-destination-garden-garden-1"
+        val destination = LocalDate.of(2026, 11, 16)
+        val host = rule.activity
+
+        fun history() = rule.runOnIdle {
+            val provider = ViewModelProvider(host)
+            val demo = provider[ReadingDemoViewModel::class.java].state.value
+            val library = provider[LibraryViewModel::class.java].state.value
+            val edition = checkNotNull(AnalyticsDemo.edition(demo, library, BookId("garden")))
+            edition.readingCycles().single { it.number == 1 }.history.sortedBy { it.id }
+        }
+
         overview()
         enter("ActivityCalendar")
         node("heat-2026-11-17").performClick()
+        node("details-heading").assertTextEquals("17 ноября 2026 г.")
         click("edit-garden-garden-1-0")
-        node("record-destination-garden-garden-1").assertIsDisplayed()
-        node("reading-record-date").performScrollTo().performTextReplacement("16.11.2026")
-        click("save-reading-record")
-        node("details-pages").assertTextContains("12 стр.", substring = true)
+        node(formTag).assertIsDisplayed()
+        val originalHistory = history()
+        val chosen = originalHistory.single { it.id == 0L }
+        val neighbor = originalHistory.single { it.id == 1L }
+        assertEquals(destination.plusDays(1) to (109..120), chosen.date to chosen.range)
+        assertEquals(destination to (97..108), neighbor.date to neighbor.range)
+        val date = node("reading-record-date")
+        date.performScrollTo().performTouchInput { click() }
+        date.assertIsFocused().performTextReplacement("16.11.2026")
+        date.assertIsFocused().assertTextContains("16.11.2026")
+
+        rule.tapSaveWithOpenKeyboard(formTag)
+        rule.waitUntil("Save closes the reading record form", 5_000) {
+            rule.onAllNodesWithTag(formTag).fetchSemanticsNodes().isEmpty()
+        }
+        node(formTag).assertDoesNotExist()
+        node("details-heading").assertTextEquals("17 ноября 2026 г.")
+        node("details-pages").assertTextEquals("Новые подтверждённые страницы · 12 стр.")
         node("entry-atlas-atlas-2-1").assertExists()
         node("entry-garden-garden-1-0").assertDoesNotExist()
+        val expectedHistory = originalHistory.map { if (it.id == chosen.id) it.copy(date = destination) else it }
+        assertEquals("Only the chosen sample date may change", expectedHistory, history())
+
         pressBack()
         node("heat-2026-11-16").performClick()
+        node("details-heading").assertTextEquals("16 ноября 2026 г.")
         node("entry-garden-garden-1-0").assertExists()
         node("entry-garden-garden-1-1").assertExists()
-        node("details-pages").assertTextContains("36 стр.", substring = true)
+        node("details-pages").assertTextEquals("Новые подтверждённые страницы · 36 стр.")
     }
 
     @Test fun chartScrollAndModalSelectionSurviveRecreation() {
