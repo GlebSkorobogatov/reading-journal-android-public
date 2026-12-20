@@ -7,6 +7,7 @@ import android.content.Intent
 import android.graphics.Rect as AndroidRect
 import android.net.Uri
 import android.os.ParcelFileDescriptor
+import android.util.Log
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -855,15 +856,48 @@ class LocalLibraryFlowTest {
             assertEquals(body, clipboard.primaryClip?.getItemAt(0)?.text?.toString())
         }
         menu()
+        val draft = "Не сохранять"
+        fun textState(text: String?) = when (text) {
+            body -> "original"
+            draft -> "replacement"
+            null -> "unavailable"
+            else -> "other"
+        }
+        fun reportText(phase: String, text: String?) {
+            Log.i("NoteDraftDiagnostic", "sha=${BuildConfig.SOURCE_SHA} $phase: ${textState(text)}")
+        }
+        fun observeEditor(phase: String, waitForReplacement: Boolean): String? {
+            var observed: String? = null
+            try {
+                rule.waitUntil(phase, 15_000) {
+                    observed = rule.onAllNodesWithTag("note-editor-text").fetchSemanticsNodes()
+                        .singleOrNull()?.config?.getOrNull(SemanticsProperties.EditableText)?.text
+                    observed != null && (!waitForReplacement || observed == draft)
+                }
+            } catch (error: ComposeTimeoutException) {
+                throw AssertionError("$phase: ${textState(observed)}", error)
+            } finally {
+                reportText(phase, observed)
+            }
+            return observed
+        }
         tag("note-edit").performClick()
-        fill("note-editor-text", "Не сохранять")
+        await(hasTestTag("note-editor-text") and SemanticsMatcher.keyIsDefined(SemanticsActions.SetText))
+        fill("note-editor-text", draft)
+        observeEditor("before recreate", waitForReplacement = true)
         rule.activityRule.scenario.recreate()
-        editorText("note-editor-text", "Не сохранять")
+        assertEquals("Editor text after recreate", draft, observeEditor("after recreate", waitForReplacement = false))
         rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
         rule.onNodeWithText("Продолжить редактирование").performClick()
         editorText("note-editor-text", "Не сохранять")
         tag("note-editor-back").performClick()
         rule.onNodeWithText("Выйти без сохранения").performClick()
+        await(hasTestTag("library-notes-list"))
+        val savedBody = JournalDatabase.open(context).use { db ->
+            runBlocking { db.journal().allNotes().singleOrNull { it.note.kind == BookNoteKind.NOTE }?.note?.text }
+        }
+        reportText("saved note after discard", savedBody)
+        assertEquals("Saved note after discard", "original", textState(savedBody))
         menu()
         tag("note-delete").performClick()
         rule.onNodeWithText("Отмена").performClick()
