@@ -25,8 +25,8 @@ android {
         applicationId = "ru.gleb.readingjournal"
         minSdk = 34
         targetSdk = 37
-        versionCode = 16
-        versionName = "0.6.0-functional-integration"
+        versionCode = 17
+        versionName = "1.0.0"
         buildConfigField("String", "SOURCE_SHA", "\"${sourceSha.get()}\"")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

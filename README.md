@@ -4,7 +4,7 @@
 
 Рабочий публичный репозиторий: [reading-journal-android-public](https://github.com/GlebSkorobogatov/reading-journal-android-public).
 
-**F-15 · локальный кандидат.** Обычный запуск открывает дневник на устройстве. В новой базе нет примеров. Тестовые сценарии запускаются отдельно. Восстановление Markdown полностью заменяет библиотеку и не возвращает обложки. Экспорт проверяет пределы импорта до выбора места сохранения. Файл прежних версий сверх этих пределов может не открыться. [Проверки, ограничения и чек-лист Galaxy A55](docs/acceptance/F-15.md). Ручная приёмка отложена. FUNCTIONAL-READY не подтверждён.
+**Release 1.0.0 для личной установки.** Обычный запуск открывает дневник на устройстве. В новой базе нет примеров. Тестовые сценарии запускаются отдельно. Восстановление Markdown полностью заменяет библиотеку и не возвращает обложки. Экспорт проверяет пределы импорта до выбора места сохранения. Файл прежних версий сверх этих пределов может не открыться. [Проверки, ограничения и чек-лист Galaxy A55](docs/acceptance/F-15.md). Ручная приёмка отложена. FUNCTIONAL-READY не подтверждён.
 
 ## История этапов
 
@@ -51,7 +51,9 @@ git diff --check
 python3 .github/scripts/verify_test_results.py app/build/outputs/androidTest-results/connected/debug --minimum 268
 ```
 
-Файл debug APK — `app/build/outputs/apk/debug/app-debug.apk`. applicationId `ru.gleb.readingjournal`, versionName **0.6.0-functional-integration**, versionCode **16**. История принятых сборок хранится в отчётах этапов. Для Windows использовать `gradlew.bat` и Python 3.12+. Debug и release открывают локальную библиотеку. Инструментальные тесты используют отдельный APK и требуют изолированного профиля без данных.
+Файл debug APK — `app/build/outputs/apk/debug/app-debug.apk`. applicationId `ru.gleb.readingjournal`, versionName **1.0.0**, versionCode **17**. История принятых сборок хранится в отчётах этапов. Для Windows использовать `gradlew.bat` и Python 3.12+. Debug и release открывают локальную библиотеку. Инструментальные тесты используют отдельный APK и требуют изолированного профиля без данных.
+
+`./gradlew :app:assembleRelease` создаёт `app/build/outputs/apk/release/app-release-unsigned.apk`. Владелец подписывает APK локально. Для обновления сначала сверить сертификат подписи и версию установленного приложения. При несовпадении сертификатов сохранить установленное приложение и его данные.
 
 ## CI и приёмка
 
