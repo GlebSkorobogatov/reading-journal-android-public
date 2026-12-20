@@ -9,6 +9,7 @@
 .github/scripts/verify_test_results.py
 .github/workflows/android-build.yml
 .github/workflows/android-compose.yml
+.github/workflows/android-f15-rating-regression-api34.yml
 .github/workflows/android-full.yml
 .github/workflows/android.yml
 .gitignore
