@@ -893,8 +893,11 @@ class LocalLibraryFlowTest {
         tag("note-editor-back").performClick()
         rule.onNodeWithText("Выйти без сохранения").performClick()
         await(hasTestTag("library-notes-list"))
-        val savedBody = JournalDatabase.open(context).use { db ->
+        val db = JournalDatabase.open(context)
+        val savedBody = try {
             runBlocking { db.journal().allNotes().singleOrNull { it.note.kind == BookNoteKind.NOTE }?.note?.text }
+        } finally {
+            db.close()
         }
         reportText("saved note after discard", savedBody)
         assertEquals("Saved note after discard", "original", textState(savedBody))
