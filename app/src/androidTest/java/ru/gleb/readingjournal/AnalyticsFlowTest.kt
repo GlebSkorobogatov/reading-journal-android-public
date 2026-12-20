@@ -1,11 +1,24 @@
 package ru.gleb.readingjournal
 
+import android.graphics.Rect as AndroidRect
+import android.os.ParcelFileDescriptor
+import android.os.SystemClock
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.unit.toSize
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.espresso.Espresso.pressBack
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import java.time.LocalDate
+import kotlin.math.roundToInt
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -193,25 +206,147 @@ class AnalyticsFlowTest {
     }
 
     @Test fun dayEditUpdatesOnlyTheChosenSampleAndKeepsTheDayOpen() {
+        val formTag = "record-destination-garden-garden-1"
+        val diagnostics = F15UiDiagnostics(rule, { rule.activity }, "calendar-day-edit-open-ime-api34", "garden", 1)
         overview()
         enter("ActivityCalendar")
         node("heat-2026-11-17").performClick()
+        node("details-heading").assertTextEquals("17 ноября 2026 г.")
         click("edit-garden-garden-1-0")
-        node("record-destination-garden-garden-1").assertIsDisplayed()
-        node("reading-record-date").performScrollTo().performTextReplacement("16.11.2026")
-        val diagnostics = F15UiDiagnostics(rule, { rule.activity }, "calendar-day-edit", "garden", 1)
-        diagnostics.click("save", node("save-reading-record").performScrollTo(),
-            "chrome-title", "record-destination-garden-garden-1", "save-reading-record", "reading-record-date",
-            "details-pages", "entry-atlas-atlas-2-1", "entry-garden-garden-1-0", "entry-garden-garden-1-1")
-        node("details-pages").assertTextContains("12 стр.", substring = true)
+        node(formTag).assertIsDisplayed()
+        val originalHistory = checkNotNull(diagnostics.cycle()).history
+        val destination = LocalDate.of(2026, 11, 16)
+        assertEquals(destination.plusDays(1), originalHistory.single { it.id == 0L }.date)
+        assertEquals(destination, originalHistory.single { it.id == 1L }.date)
+        node("reading-record-date").performScrollTo().performTouchInput { click() }
+            .assertIsFocused().performTextReplacement("16.11.2026")
+        node("reading-record-date").assertIsFocused().assertTextContains("16.11.2026")
+        val callbacks = tapCalendarSaveWithOpenIme(diagnostics, formTag)
+        assertEquals("The one touchscreen tap must reach and close the current editor", listOf(
+            "reading form onSave; isCurrent=true date=16.11.2026",
+            "saved=true destination after save=ActivityCalendar",
+        ), callbacks.map { it.substringAfter(' ') })
+        node(formTag).assertDoesNotExist()
+        node("details-heading").assertTextEquals("17 ноября 2026 г.")
+        node("details-pages").assertTextEquals("Новые подтверждённые страницы · 12 стр.")
         node("entry-atlas-atlas-2-1").assertExists()
         node("entry-garden-garden-1-0").assertDoesNotExist()
+        val expectedHistory = originalHistory.map { if (it.id == 0L) it.copy(date = destination) else it }
+        assertEquals("Only the chosen sample date may change",
+            expectedHistory.sortedBy { it.id }, checkNotNull(diagnostics.cycle()).history.sortedBy { it.id })
         pressBack()
         node("heat-2026-11-16").performClick()
-        diagnostics.snapshot("destination-day", "details-pages", "entry-garden-garden-1-0", "entry-garden-garden-1-1")
+        check(diagnostics.snapshot("destination-day",
+            "details-heading", "details-pages", "entry-garden-garden-1-0", "entry-garden-garden-1-1")) {
+            "Missing state or screenshot for the destination day"
+        }
+        node("details-heading").assertTextEquals("16 ноября 2026 г.")
         node("entry-garden-garden-1-0").assertExists()
         node("entry-garden-garden-1-1").assertExists()
-        node("details-pages").assertTextContains("36 стр.", substring = true)
+        node("details-pages").assertTextEquals("Новые подтверждённые страницы · 36 стр.")
+    }
+
+    private fun tapCalendarSaveWithOpenIme(diagnostics: F15UiDiagnostics, formTag: String): List<String> {
+        val host = rule.activity
+        val form = node(formTag)
+        val save = node("save-reading-record")
+        val tags = arrayOf(formTag, "save-reading-record", "reading-record-date", "details-heading",
+            "details-pages", "entry-atlas-atlas-2-1", "entry-garden-garden-1-0", "entry-garden-garden-1-1")
+        val ime = WindowInsetsCompat.Type.ime()
+
+        fun readViewport(): CalendarSaveViewport? {
+            val formNode = form.fetchSemanticsNode()
+            val saveNode = save.fetchSemanticsNode()
+            return rule.runOnUiThread {
+                val decor = host.window.decorView
+                val insets = ViewCompat.getRootWindowInsets(decor)
+                val imeBottom = insets?.getInsets(ime)?.bottom ?: 0
+                if (insets?.isVisible(ime) != true || imeBottom <= 0 ||
+                    !decor.hasWindowFocus() || decor.isLayoutRequested) return@runOnUiThread null
+                val frame = AndroidRect().also(decor::getWindowVisibleDisplayFrame)
+                val aboveIme = minOf(frame.bottom, host.windowManager.currentWindowMetrics.bounds.bottom - imeBottom)
+                val safeFrame = Rect(frame.left.toFloat(), frame.top.toFloat(), frame.right.toFloat(), aboveIme.toFloat())
+                val viewport = formNode.screenBounds().intersect(safeFrame)
+                val button = Rect(saveNode.positionOnScreen, saveNode.size.toSize())
+                val visibleButton = saveNode.screenBounds().intersect(viewport)
+                val enabled = SemanticsActions.OnClick in saveNode.config && SemanticsProperties.Disabled !in saveNode.config
+                CalendarSaveViewport(imeBottom, viewport, button, visibleButton, enabled)
+            }
+        }
+
+        fun settledViewport(swipes: Int): CalendarSaveViewport {
+            var last: CalendarSaveViewport? = null
+            var stableSince = SystemClock.uptimeMillis()
+            try {
+                rule.waitUntil("Focused calendar editor with visible IME after $swipes swipes", 15_000) {
+                    val current = readViewport()
+                    val now = SystemClock.uptimeMillis()
+                    if (current != last) {
+                        last = current
+                        stableSince = now
+                    }
+                    current != null && now - stableSince >= 350
+                }
+            } catch (timeout: ComposeTimeoutException) {
+                diagnostics.snapshot("ime-not-stable", *tags, note = "swipes=$swipes lastViewport=$last")
+                throw timeout
+            }
+            return checkNotNull(last)
+        }
+
+        var swipes = 0
+        var viewport = settledViewport(swipes)
+        if (viewport.tapPoint == null) {
+            diagnostics.snapshot("before-scroll", *tags, note = "swipes=$swipes $viewport")
+        }
+        while (viewport.tapPoint == null && !viewport.form.isEmpty && swipes < 6) {
+            val area = viewport.form
+            val x = area.center.x.roundToInt()
+            val from = (area.top + area.height * .85f).roundToInt()
+            val to = (area.top + area.height * .2f).roundToInt()
+            assertTrue("Both swipe points must be above the IME inside the visible form",
+                area.contains(Offset(x.toFloat(), from.toFloat())) &&
+                    area.contains(Offset(x.toFloat(), to.toFloat())))
+            touchscreen("swipe $x $from $x $to 400")
+            viewport = settledViewport(++swipes)
+        }
+        val tap = viewport.tapPoint
+        if (tap == null) {
+            diagnostics.snapshot("save-unreachable", *tags, note = "swipes=$swipes $viewport")
+            throw AssertionError("Save not reachable above the visible IME after $swipes swipes. No tap sent. $viewport")
+        }
+        val gesture = "tap ${tap.x.roundToInt()} ${tap.y.roundToInt()}"
+        return diagnostics.click("save", save, *tags, note = "swipes=$swipes $viewport touchscreen=$gesture",
+            requireEvidence = true) {
+            assertEquals("IME and Save geometry must hold after the screenshot and before the tap", viewport, readViewport())
+            touchscreen(gesture)
+        }
+    }
+
+    private fun touchscreen(gesture: String) {
+        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+        val output = ParcelFileDescriptor.AutoCloseInputStream(
+            automation.executeShellCommand("input touchscreen $gesture"),
+        ).bufferedReader().use { it.readText().trim() }
+        assertEquals("Android touchscreen input: $gesture", "", output)
+    }
+
+    private fun SemanticsNode.screenBounds(): Rect =
+        boundsInWindow.translate(positionOnScreen - positionInWindow)
+
+    private data class CalendarSaveViewport(
+        val imeBottom: Int,
+        val form: Rect,
+        val save: Rect,
+        val visibleSave: Rect,
+        val enabled: Boolean,
+    ) {
+        val tapPoint: Offset? get() {
+            if (!enabled || visibleSave.isEmpty) return null
+            val center = visibleSave.center
+            val rounded = Offset(center.x.roundToInt().toFloat(), center.y.roundToInt().toFloat())
+            return rounded.takeIf(visibleSave::contains)
+        }
     }
 
     @Test fun chartScrollAndModalSelectionSurviveRecreation() {

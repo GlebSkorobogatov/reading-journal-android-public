@@ -1,0 +1,105 @@
+name: Android 14 fixture calendar Save with visible IME
+on:
+  push:
+    branches: [codex/f15-calendar-open-ime-check]
+
+permissions:
+  contents: read
+
+jobs:
+  calendar:
+    name: API 34 calendar date edit with visible IME
+    if: >-
+      ${{ github.repository == 'GlebSkorobogatov/reading-journal-android-public' &&
+          !github.event.repository.private && github.event.created &&
+          !github.event.deleted && github.run_attempt == '1' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      BASE_SHA: eb3c4d27542503ab2348973c6f772d7dd81bcc85
+      TEST_CASE: 'ru.gleb.readingjournal.AnalyticsFlowTest#dayEditUpdatesOnlyTheChosenSampleAndKeepsTheDayOpen'
+    steps:
+      - name: Require explicit owner request
+        env:
+          ACTOR: ${{ github.actor }}
+          OWNER: ${{ github.repository_owner }}
+          TRIGGERING_ACTOR: ${{ github.triggering_actor }}
+        run: test "$ACTOR" = "$OWNER" && test "$TRIGGERING_ACTOR" = "$OWNER"
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify checkout and test-only scope
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^)" = "$BASE_SHA"
+          expected=(
+            .github/workflows/android-f15-calendar-open-ime-api34.yml
+            app/src/androidTest/java/ru/gleb/readingjournal/AnalyticsFlowTest.kt
+            app/src/androidTest/java/ru/gleb/readingjournal/F15UiDiagnostics.kt
+          )
+          test "$(git diff --name-only "$BASE_SHA" HEAD)" = "$(printf '%s\n' "${expected[@]}")"
+          git diff --check "$BASE_SHA" HEAD
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: '17.0.21+9'
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
+        with:
+          cache-read-only: true
+      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
+        with:
+          cmdline-tools-version: '16111833'
+          packages: ''
+      - run: android --no-metrics --sdk="$ANDROID_HOME" sdk install platform-tools platforms/android-37.0 build-tools/36.0.0
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          test -r /dev/kvm && test -w /dev/kvm
+      - name: Run the calendar fixture method once
+        id: instrumentation
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
+        with:
+          emulator-build: '16863232'
+          api-level: 34
+          arch: x86_64
+          target: default
+          profile: pixel_2
+          disable-animations: false
+          emulator-options: -accel on -no-window -gpu swiftshader -noaudio -no-boot-anim -camera-back none -no-metrics -wipe-data -no-snapshot
+          pre-emulator-launch-script: '"$ANDROID_HOME/emulator/emulator" -accel-check'
+          script: >-
+            python3 .github/scripts/run_android_instrumentation.py
+            ./gradlew --no-daemon :app:connectedDebugAndroidTest
+            -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true
+            "-Pandroid.testInstrumentationRunnerArguments.class=$TEST_CASE"
+      - name: Verify the exact JUnit method
+        if: ${{ !cancelled() && steps.instrumentation.outcome != 'skipped' }}
+        env:
+          PYTHONPATH: .github/scripts
+        run: |
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          from verify_test_results import verify
+
+          expected = {tuple(os.environ['TEST_CASE'].split('#'))}
+          actual = verify(Path('app/build/outputs/androidTest-results/connected/debug'), 1, exact=True)
+          if actual != expected:
+              raise SystemExit(f'Expected {sorted(expected)} but found {sorted(actual)}')
+          PY
+      - name: Upload JUnit, logs and UI diagnostics
+        if: ${{ !cancelled() && steps.instrumentation.outcome != 'skipped' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: f15-calendar-open-ime-api34
+          path: |
+            app/build/outputs/androidTest-results/
+            app/build/emulator-screenshots/
+            app/build/android-diagnostics/
+            app/build/connected-debug.log
+          retention-days: 7
+          if-no-files-found: warn

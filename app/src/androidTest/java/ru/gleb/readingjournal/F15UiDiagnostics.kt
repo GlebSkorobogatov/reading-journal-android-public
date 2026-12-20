@@ -46,23 +46,30 @@ internal class F15UiDiagnostics(
         target: SemanticsNodeInteraction,
         vararg tags: String,
         extra: SemanticsMatcher? = null,
-    ) {
-        snapshot("before-$phase", *tags, extra = extra, target = target)
+        note: String? = null,
+        requireEvidence: Boolean = false,
+        input: () -> Unit = { target.performClick() },
+    ): List<String> {
+        val beforeCaptured = snapshot("before-$phase", *tags, extra = extra, target = target, note = note)
+        check(!requireEvidence || beforeCaptured) { "Missing state or screenshot before $case/$phase" }
         val callbacks = mutableListOf<String>()
         F15FixtureTapTrace.sink = {
             val event = "uptimeMs=${SystemClock.uptimeMillis()} $it"
             callbacks.add(event)
             Log.i("F15UiDiagnostics", "$case/$phase $event")
         }
+        val afterCaptured: Boolean
         try {
-            target.performClick()
+            input()
         } finally {
             try {
-                snapshot("after-$phase", *tags, extra = extra, callbacks = callbacks)
+                afterCaptured = snapshot("after-$phase", *tags, extra = extra, callbacks = callbacks)
             } finally {
                 F15FixtureTapTrace.sink = null
             }
         }
+        check(!requireEvidence || afterCaptured) { "Missing state or screenshot after $case/$phase" }
+        return callbacks.toList()
     }
 
     fun snapshot(
@@ -71,8 +78,9 @@ internal class F15UiDiagnostics(
         extra: SemanticsMatcher? = null,
         target: SemanticsNodeInteraction? = null,
         callbacks: List<String> = emptyList(),
-    ) {
-        runCatching {
+        note: String? = null,
+    ): Boolean {
+        val state = runCatching {
             val directory = File(activity().filesDir, "screenshots/f15-ci50/$case")
             directory.mkdirs()
             val host = activity()
@@ -88,6 +96,7 @@ internal class F15UiDiagnostics(
                         "fontScaleSetting=${Settings.System.getString(host.contentResolver, Settings.System.FONT_SCALE)} " +
                         "densityDpi=${config.densityDpi} uiMode=${config.uiMode} sdk=${android.os.Build.VERSION.SDK_INT}")
                     appendLine("activity window: ${describeWindow(host.window.decorView)}")
+                    if (note != null) appendLine(note)
                     if (clicked != null) appendLine("tap target: ${describe(clicked)}")
                     nodes.mapNotNull { (it.root as? ViewRootForTest)?.view }.distinct().forEach { view ->
                         appendLine("compose window: ${describeWindow(view)}")
@@ -104,7 +113,7 @@ internal class F15UiDiagnostics(
             }
             File(directory, "$phase.txt").writeText(report)
         }.onFailure { Log.w("F15UiDiagnostics", "$case/$phase state capture failed", it) }
-        runCatching {
+        val frame = runCatching {
             val directory = File(activity().filesDir, "screenshots/f15-ci50/$case").apply { mkdirs() }
             val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
             val screenshot = checkNotNull(automation.takeScreenshot())
@@ -112,6 +121,7 @@ internal class F15UiDiagnostics(
                 check(screenshot.compress(Bitmap.CompressFormat.PNG, 100, it))
             }
         }.onFailure { Log.w("F15UiDiagnostics", "$case/$phase screenshot failed", it) }
+        return state.isSuccess && frame.isSuccess
     }
 
     private fun cycle(host: FixtureActivity): BookReadingCycle? {
