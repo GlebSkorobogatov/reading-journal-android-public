@@ -2,11 +2,17 @@ package ru.gleb.readingjournal
 
 import android.content.ClipboardManager
 import android.content.Context
+import android.graphics.Rect as AndroidRect
+import android.os.SystemClock
+import android.view.WindowInsets
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.unit.toSize
+import kotlin.math.roundToInt
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -128,7 +134,7 @@ class NotesFlowTest {
         openAtlas()
         create("review")
         node("note-editor-page").assertDoesNotExist()
-        node("note-editor-text").performTextInput("Отзыв второго цикла")
+        typeReview("Отзыв второго цикла")
         star(1, .25f, 1)
         star(1, .75f, 2)
         star(5, .25f, 9)
@@ -145,7 +151,7 @@ class NotesFlowTest {
         node("select-cycle-1").performClick()
         create("review")
         assertEditText("note-editor-text", "")
-        node("note-editor-text").performTextInput("Отзыв первого цикла")
+        typeReview("Отзыв первого цикла")
         star(2, .25f, 3)
         node("note-save").performClick()
         notes.performScrollToNode(hasTestTag("note-text-atlas:REVIEW:atlas-2"))
@@ -207,8 +213,67 @@ class NotesFlowTest {
         assertEquals(text, value.text)
     }
 
-    private fun star(star: Int, x: Float, points: Int) {
-        node("note-star-$star").performScrollTo().performTouchInput { click(Offset(width * x, height * .5f)) }
+    private fun typeReview(text: String) {
+        node("note-editor-text").performTextInput(text)
+        val host = rule.activity
+        // Scroll against the resized editor after Android has shown the keyboard.
+        awaitStable("Review viewport with the IME visible") {
+            rule.runOnUiThread { reviewViewport(host, requireIme = true) }
+        }
+    }
+
+    private fun star(star: Int, fraction: Float, points: Int) {
+        val host = rule.activity
+        val target = node("note-star-$star").performScrollTo()
+        fun readTarget(): StarTap? {
+            val semantics = target.fetchSemanticsNode()
+            return rule.runOnUiThread {
+                val viewport = reviewViewport(host) ?: return@runOnUiThread null
+                val bounds = Rect(semantics.positionOnScreen, semantics.size.toSize())
+                val visible = bounds.intersect(semantics.clippedScreenBounds()).intersect(viewport)
+                val x = (bounds.left + bounds.width * fraction).roundToInt()
+                val y = bounds.center.y.roundToInt()
+                val correctHalf = if (fraction < .5f) x < bounds.center.x else x > bounds.center.x
+                if (correctHalf && visible.contains(Offset(x.toFloat(), y.toFloat()))) {
+                    StarTap(viewport, bounds, visible, x, y)
+                } else null
+            }
+        }
+
+        val tap = awaitStable("Visible tap point for review star $star") { readTarget() }
+        assertEquals("Star geometry immediately before the tap", tap, readTarget())
+        touchscreen("tap ${tap.x} ${tap.y}")
         node("note-rating-value").assertTextEquals("$points из 10")
     }
+
+    private fun reviewViewport(host: FixtureActivity, requireIme: Boolean = false): Rect? {
+        val decor = host.window.decorView
+        val insets = decor.rootWindowInsets ?: return null
+        val ime = WindowInsets.Type.ime()
+        val imeBottom = insets.getInsets(ime).bottom
+        if (!decor.hasWindowFocus() || decor.isLayoutRequested ||
+            (requireIme && (!insets.isVisible(ime) || imeBottom <= 0))
+        ) return null
+        val frame = AndroidRect().also(decor::getWindowVisibleDisplayFrame)
+        val bottom = minOf(frame.bottom, host.windowManager.currentWindowMetrics.bounds.bottom - imeBottom)
+        return Rect(frame.left.toFloat(), frame.top.toFloat(), frame.right.toFloat(), bottom.toFloat())
+            .takeUnless { it.isEmpty }
+    }
+
+    private fun <T : Any> awaitStable(description: String, sample: () -> T?): T {
+        var previous: T? = null
+        var changedAt = SystemClock.uptimeMillis()
+        rule.waitUntil(description, 5_000) {
+            val current = sample()
+            val now = SystemClock.uptimeMillis()
+            if (current != previous) {
+                previous = current
+                changedAt = now
+            }
+            current != null && now - changedAt >= 350
+        }
+        return checkNotNull(previous)
+    }
+
+    private data class StarTap(val viewport: Rect, val bounds: Rect, val visible: Rect, val x: Int, val y: Int)
 }
