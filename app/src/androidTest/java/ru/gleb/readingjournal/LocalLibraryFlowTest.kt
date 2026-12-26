@@ -856,7 +856,12 @@ class LocalLibraryFlowTest {
         }
         menu()
         tag("note-edit").performClick()
+        editorText("note-editor-text", body)
+        tag("note-save").assertIsNotEnabled()
         fill("note-editor-text", "Не сохранять")
+        // Confirm both the field and the editor's dirty state before destroying the window.
+        editorText("note-editor-text", "Не сохранять")
+        tag("note-save").assertIsEnabled()
         rule.activityRule.scenario.recreate()
         editorText("note-editor-text", "Не сохранять")
         rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
