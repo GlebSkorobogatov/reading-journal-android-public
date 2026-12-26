@@ -16,9 +16,12 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TestName
 import ru.gleb.readingjournal.testing.FixtureActivity
 import ru.gleb.readingjournal.app.FixtureShellViewModel
 import ru.gleb.readingjournal.app.ThemeMode
@@ -28,30 +31,34 @@ import ru.gleb.readingjournal.demo.ReadingDemoViewModel
 import ru.gleb.readingjournal.ui.overview.Direction
 import ru.gleb.readingjournal.ui.overview.Period
 import java.io.File
-import java.io.FileInputStream
 import kotlin.math.abs
 
 /** Full device-screen captures from the running application, with actual Android font scale and orientation. */
 class OverviewEvidenceTest {
     init { FixtureActivity.render = { ru.gleb.readingjournal.app.JournalApp() } }
     @get:Rule val rule = createAndroidComposeRule<FixtureActivity>()
+    @get:Rule val test = TestName()
+    private val trace by lazy { LibraryTestTrace(test.methodName, "rel02a") }
+    @After fun closeTrace() = trace.close()
+
     private val tab = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)
     private val metricKeys = listOf("pages", "cycles", "streak")
 
     @Test fun currentBookActionsAndConfirmedPagesInBothThemesAndLargeSystemFont() {
-        val original = rule.activity.resources.configuration.fontScale
-        try {
+        withDisplay {
+            orientation(false)
             for (scale in listOf(1f, 2f)) {
-                command("settings put system font_scale $scale")
-                rule.waitUntil(30_000) { abs(rule.activity.resources.configuration.fontScale - scale) < .01f }
+                // Commit the short-title fixture before Android starts saving the list for recreation.
+                configureDemo(DemoScenario.MULTIPLE)
+                setFont(scale)
                 for (mode in listOf(ThemeMode.LIGHT, ThemeMode.DARK)) {
-                    theme(mode)
                     val prefix = "ui04-fixes-${mode.name.lowercase()}-font$scale"
-                    configureDemo(DemoScenario.MULTIPLE)
+                    trace.step(prefix) {
+                        theme(mode)
+                        configureDemo(DemoScenario.MULTIPLE)
+                        assertConfirmedPages(mode, scale)
+                    }
                     val feed = rule.onNodeWithTag("reading-feed")
-                    feed.performScrollToIndex(0)
-                    rule.onNodeWithTag("confirmed-atlas").assertIsDisplayed()
-                        .assertContentDescriptionEquals("Подтверждённые страницы текущего цикла, 168 страниц")
                     capture("$prefix-confirmed-pages", mode)
 
                     configureDemo(DemoScenario.LONG_TEXT)
@@ -64,32 +71,22 @@ class OverviewEvidenceTest {
                     button.performClick()
                     rule.onNodeWithText("Открепить книгу").assertIsDisplayed()
                     capture("$prefix-pin-menu", mode)
-                    command("input keyevent KEYCODE_BACK")
+                    trace.shell("input keyevent KEYCODE_BACK")
                     rule.waitUntilDoesNotExist(hasText("Открепить книгу"), timeoutMillis = 5_000)
+                    trace.awaitWindow(rule, "return from $prefix menu")
                     button.assertIsDisplayed()
                 }
             }
-        } finally {
-            command("settings put system font_scale $original")
-            rule.waitUntil(30_000) { abs(rule.activity.resources.configuration.fontScale - original) < .01f }
         }
     }
 
     @Test fun bothScreensFitInActualAndroidConfigurationMatrix() {
-        val original = rule.activity.resources.configuration.fontScale
-        val animator = command("settings get global animator_duration_scale").trim()
-        try {
-            command("settings put global animator_duration_scale 0")
+        withDisplay(disableAnimations = true) {
             configureDemo(DemoScenario.LONG_TEXT, allTime = true)
             for (scale in listOf(1f, 1.3f, 1.5f, 2f)) {
-                command("settings put system font_scale $scale")
+                setFont(scale)
                 for (landscape in listOf(false, true)) {
-                    orientation(landscape)
-                    val expected = if (landscape) Configuration.ORIENTATION_LANDSCAPE else Configuration.ORIENTATION_PORTRAIT
-                    rule.waitUntil(30_000) {
-                        val config = rule.activity.resources.configuration
-                        config.orientation == expected && abs(config.fontScale - scale) < .01f
-                    }
+                    orientation(landscape, scale)
                     for (mode in listOf(ThemeMode.LIGHT, ThemeMode.DARK)) {
                         theme(mode)
                         val prefix = "${mode.name}-font$scale-${if (landscape) "landscape" else "portrait"}"
@@ -114,18 +111,11 @@ class OverviewEvidenceTest {
                     }
                 }
             }
-        } finally {
-            command("settings put system font_scale $original")
-            if (animator == "null") command("settings delete global animator_duration_scale")
-            else command("settings put global animator_duration_scale $animator")
-            rule.runOnUiThread { rule.activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED }
-            rule.waitUntil(30_000) { abs(rule.activity.resources.configuration.fontScale - original) < .01f }
         }
     }
 
     @Test fun evidenceForScenariosAndAllChildRoutes() {
         orientation(false)
-        rule.waitUntil(30_000) { rule.activity.resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT }
         theme(ThemeMode.SYSTEM)
         configureDemo(DemoScenario.EMPTY)
         rule.onNodeWithTag("reading-empty").assertIsDisplayed()
@@ -271,21 +261,122 @@ class OverviewEvidenceTest {
     private fun select(label: String) = rule.onNode(tab and hasContentDescription(label)).performClick()
     private fun back() = rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
 
-    private fun orientation(landscape: Boolean) = rule.runOnUiThread {
-        rule.activity.requestedOrientation = if (landscape) ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
-        else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+    private fun withDisplay(disableAnimations: Boolean = false, test: () -> Unit) {
+        val activity = trace.awaitWindow(rule, "initial")
+        val original = rule.runOnUiThread { Configuration(activity.resources.configuration) }
+        val requested = rule.runOnUiThread { activity.requestedOrientation }
+        val font = trace.shell("settings get system font_scale").trim()
+        val animator = if (disableAnimations) trace.shell("settings get global animator_duration_scale").trim() else null
+        var replaced: FixtureActivity? = null
+        withRestoration(
+            { if (animator != null) restoreSetting("global animator_duration_scale", animator) },
+            { replaced = changingFont(original.fontScale) },
+            // Android can persist the default scale when deletion itself changes the active scale.
+            // Settle the actual scale first, then restore absence of the key without another scale change.
+            { restoreSetting("system font_scale", if (font == "null") original.fontScale.toString() else font) },
+            { trace.awaitWindow(rule, "original font", replaced) { abs(it.fontScale - original.fontScale) < .01f } },
+            {
+                orientation(original.orientation == Configuration.ORIENTATION_LANDSCAPE, original.fontScale, requested)
+                assertEquals(original.densityDpi, rule.activity.resources.configuration.densityDpi)
+            },
+            { if (font == "null") restoreSetting("system font_scale", font) },
+            {
+                trace.awaitWindow(rule, "final font and orientation") {
+                    abs(it.fontScale - original.fontScale) < .01f && it.orientation == original.orientation
+                }
+                assertEquals("system font_scale", font, trace.shell("settings get system font_scale").trim())
+            },
+        ) {
+            if (disableAnimations) trace.shell("settings put global animator_duration_scale 0")
+            test()
+        }
+    }
+
+    private fun restoreSetting(key: String, previous: String) {
+        trace.shell(if (previous == "null") "settings delete $key" else "settings put $key $previous")
+        assertEquals(key, previous, trace.shell("settings get $key").trim())
+    }
+
+    private fun changingFont(scale: Float) = rule.runOnUiThread {
+        rule.activity.takeIf { abs(it.resources.configuration.fontScale - scale) >= .01f }
+    }
+
+    private fun setFont(scale: Float) {
+        val replaced = changingFont(scale)
+        trace.shell("settings put system font_scale $scale")
+        trace.awaitWindow(rule, "font=$scale", replaced) { abs(it.fontScale - scale) < .01f }
+    }
+
+    private fun orientation(
+        landscape: Boolean,
+        scale: Float = rule.activity.resources.configuration.fontScale,
+        requested: Int = if (landscape) ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT,
+    ) {
+        val expected = if (landscape) Configuration.ORIENTATION_LANDSCAPE else Configuration.ORIENTATION_PORTRAIT
+        val replaced = rule.runOnUiThread {
+            val activity = rule.activity
+            val previous = activity.takeIf { it.resources.configuration.orientation != expected }
+            activity.requestedOrientation = requested
+            previous
+        }
+        trace.awaitWindow(rule, "orientation=$expected font=$scale", replaced) {
+            it.orientation == expected && abs(it.fontScale - scale) < .01f
+        }
+    }
+
+    private fun assertConfirmedPages(mode: ThemeMode, scale: Float) {
+        val context = "$mode font=$scale MULTIPLE"
+        val feed = rule.onNodeWithTag("reading-feed")
+        feed.performScrollToIndex(0)
+        val node = feed.fetchSemanticsNode()
+        val offset = node.config[SemanticsProperties.VerticalScrollAxisRange].value()
+        val viewport = node.boundsInRoot
+        try {
+            val islands = listOf("chrome-title", "chrome-action", "chrome-tabs").associateWith {
+                rule.onNodeWithTag(it, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+            }
+            val found = rule.onAllNodesWithTag("confirmed-atlas").fetchSemanticsNodes()
+            trace.note("$context scroll=$offset feed=$viewport islands=$islands " +
+                "indicators=${found.map { it.boundsInRoot to it.size }}")
+            rule.onNodeWithTag("theme-${mode == ThemeMode.DARK}").assertExists()
+            rule.onNode(tab and hasContentDescription("Читаю сейчас")).assertIsSelected()
+            assertEquals(context, 0f, offset, .01f)
+            rule.onNodeWithTag("reading-subtitle").assertIsDisplayed()
+            // LONG_TEXT also has atlas and 168 pages, but a different title and pin order.
+            rule.onNode(hasText("Атлас тихих открытий") and hasAnyAncestor(hasTestTag("book-atlas")),
+                useUnmergedTree = true).assertIsDisplayed()
+            val indicator = rule.onNodeWithTag("confirmed-atlas").assertIsDisplayed()
+                .assertContentDescriptionEquals("Подтверждённые страницы текущего цикла, 168 страниц")
+                .fetchSemanticsNode()
+            val full = Rect(indicator.positionInRoot, Size(indicator.size.width.toFloat(), indicator.size.height.toFloat()))
+            assertInside(full, viewport, context)
+            assertInside(full, indicator.boundsInRoot, context)
+            for ((tag, bounds) in islands) {
+                assertTrue("$context $full overlaps $tag $bounds", !full.overlaps(bounds))
+            }
+        } catch (failure: Throwable) {
+            runCatching { trace.capture("failed-$mode-$scale") }.exceptionOrNull()?.let(failure::addSuppressed)
+            throw failure
+        }
     }
 
     private fun theme(mode: ThemeMode) = rule.runOnIdle {
         ViewModelProvider(rule.activity)[FixtureShellViewModel::class.java].selectTheme(mode)
     }
 
-    private fun configureDemo(scenario: DemoScenario, allTime: Boolean = false) = rule.runOnIdle {
-        val model = ViewModelProvider(rule.activity)[ReadingDemoViewModel::class.java]
-        model.onAction(DemoAction.SelectScenario(scenario))
-        if (allTime) while (model.state.value.statistics.period != Period.ALL) {
-            model.onAction(DemoAction.StepPeriod(Direction.NEXT))
+    private fun configureDemo(scenario: DemoScenario, allTime: Boolean = false) {
+        rule.runOnIdle {
+            val model = ViewModelProvider(rule.activity)[ReadingDemoViewModel::class.java]
+            model.onAction(DemoAction.SelectScenario(scenario))
+            assertEquals(scenario, model.state.value.scenario)
+            if (allTime) {
+                repeat(Period.ALL.ordinal - model.state.value.statistics.period.ordinal) {
+                    model.onAction(DemoAction.StepPeriod(Direction.NEXT))
+                }
+                assertEquals(Period.ALL, model.state.value.statistics.period)
+            }
         }
+        rule.waitForIdle()
     }
 
     private fun capture(name: String, mode: ThemeMode) {
@@ -302,7 +393,7 @@ class OverviewEvidenceTest {
                 root?.packageName == appPackage && root.isVisibleToUser
             }
         } catch (error: androidx.compose.ui.test.ComposeTimeoutException) {
-            val focus = command("dumpsys window displays").lineSequence()
+            val focus = trace.shell("dumpsys window displays").lineSequence()
                 .filter { it.contains("mCurrentFocus") || it.contains("mFocusedApp") }
                 .joinToString()
             throw AssertionError("Capture $name: expected $appPackage, active window=$activeWindow. $focus", error)
@@ -312,6 +403,7 @@ class OverviewEvidenceTest {
         val context = rule.activity
         val configuration = context.resources.configuration
         assertTrue("Evidence contains an invalid source SHA", BuildConfig.SOURCE_SHA.matches(Regex("[0-9a-f]{40}")))
+        val scenario = rule.runOnUiThread { ViewModelProvider(context)[ReadingDemoViewModel::class.java].state.value.scenario }
         val directory = File(context.filesDir, "screenshots")
         directory.mkdirs()
         val filename = "rev02-${BuildConfig.SOURCE_SHA.take(8)}-$name.png"
@@ -331,16 +423,11 @@ class OverviewEvidenceTest {
                     " | density=${configuration.densityDpi} | screen=${image.width}x${image.height}" +
                     " | version=${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})" +
                     " | locale=${configuration.locales[0].toLanguageTag()}" +
-                    " | scenario=${ViewModelProvider(context)[ReadingDemoViewModel::class.java].state.value.scenario.name}" +
-                    " | animator=${command("settings get global animator_duration_scale").trim()}\n"
+                    " | scenario=${scenario.name}" +
+                    " | animator=${trace.shell("settings get global animator_duration_scale").trim()}\n"
             )
         } finally {
             image.recycle()
         }
     }
-
-    private fun command(shellCommand: String): String =
-        InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(shellCommand).use { descriptor ->
-            FileInputStream(descriptor.fileDescriptor).bufferedReader().use { it.readText() }
-        }
 }
