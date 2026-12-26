@@ -1,0 +1,185 @@
+name: REL-02C - five Android 14 diagnostics
+on:
+  push:
+    branches: [codex/rel-02c-api34]
+permissions:
+  contents: read
+jobs:
+  api34-five:
+    if: >-
+      github.repository == 'GlebSkorobogatov/reading-journal-android-public' &&
+      github.event_name == 'push' && github.ref == 'refs/heads/codex/rel-02c-api34' &&
+      github.event.created && github.run_attempt == '1' && !github.event.repository.private &&
+      github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      CANDIDATE_SHA: b6a3f1a211034aaede021b99f78f0c66884db8ca
+      PATCH_SHA256: bcd6dc6cf2800e96696c1c32627a23b6116dcbd99e818f878ab06b91e74eea03
+      SELECTED: |
+        ru.gleb.readingjournal.LocalLibraryFlowTest#localNotesSearchCopyDiscardAndConfirmedDeletionThroughLauncher
+        ru.gleb.readingjournal.OverviewEvidenceTest#bothScreensFitInActualAndroidConfigurationMatrix
+        ru.gleb.readingjournal.OverviewEvidenceTest#currentBookActionsAndConfirmedPagesInBothThemesAndLargeSystemFont
+        ru.gleb.readingjournal.ShellTest#themesAndComponentSemantics
+        ru.gleb.readingjournal.SystemThemeTest#systemThemeTracksAndroidNightModeAndManualModeOverridesIt
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify the diagnostic revision
+        shell: bash
+        run: |
+          mkdir -p api34-evidence
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^)" = "$CANDIDATE_SHA"
+          test "$(git diff --name-only "$CANDIDATE_SHA" HEAD -- .github)" = ".github/workflows/android-rel-02c-api34.yml"
+          git diff --exit-code "$CANDIDATE_SHA" HEAD -- . ':(exclude)app/src/androidTest/' ':(exclude).github/workflows/android-rel-02c-api34.yml'
+          git diff --check "$CANDIDATE_SHA" HEAD
+          git diff --full-index "$CANDIDATE_SHA" HEAD -- app/src/androidTest/ | sha256sum | tee api34-evidence/patch.sha256
+          test "$(cut -d' ' -f1 api34-evidence/patch.sha256)" = "$PATCH_SHA256"
+          printf '%s\n' "$GITHUB_SHA" "$CANDIDATE_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" > api34-evidence/revisions.txt
+          printf '%s\n' "$SELECTED" | sed '/^$/d' > api34-evidence/selected.txt
+          test "$(sort -u api34-evidence/selected.txt | wc -l)" = 5
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: '17.0.21+9'
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
+        with:
+          cache-read-only: true
+      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
+        with:
+          cmdline-tools-version: '16111833'
+          packages: ''
+      - run: android --no-metrics --sdk="$ANDROID_HOME" sdk install platform-tools platforms/android-37.1 build-tools/36.0.0
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --settle --name-match=kvm
+          test -r /dev/kvm && test -w /dev/kvm
+      - name: Prepare isolated Android run and log capture
+        shell: bash
+        run: |
+          ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest --console=plain
+          sha256sum app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk | tee api34-evidence/apks.sha256
+          cat > "$RUNNER_TEMP/rel02c-run.sh" <<'SH'
+          set -euo pipefail
+          out=api34-evidence
+          adb devices -l | tee "$out/devices.txt"
+          test "$(adb devices | awk 'NR > 1 && NF {print $1,$2}')" = "$(adb get-serialno) device"
+          [[ "$(adb get-serialno)" == emulator-* ]]
+          test "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" = 34
+          test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1
+          adb shell pm list packages ru.gleb.readingjournal > "$out/initial-packages.txt"
+          if grep -q '^package:' "$out/initial-packages.txt"; then exit 1; fi
+          adb shell getprop ro.build.fingerprint | tee "$out/fingerprint.txt"
+          save_config() {
+            {
+              for key in 'system font_scale' 'global animator_duration_scale' 'system user_rotation' 'system accelerometer_rotation'; do
+                printf '%s=' "$key"
+                timeout 12 adb shell settings get $key
+              done
+              timeout 12 adb shell cmd uimode night
+              timeout 12 adb shell wm size
+              timeout 12 adb shell wm density
+              timeout 12 adb shell dumpsys input | sed -n '/SurfaceOrientation:/p'
+            } | tr -d '\r' | tee "$out/$1.txt"
+            timeout 12 adb shell dumpsys window displays > "$out/window-$1.txt"
+          }
+          save_config before
+          selected=$(paste -sd, "$out/selected.txt")
+          test -n "$selected"
+          adb logcat -T 1 -v threadtime -s TestRunner:I UI03Test:I LifecycleMonitor:D IdlingRegistry:D '*:S' > "$out/runner.log" 2>&1 &
+          monitor=$!
+          trap 'kill "$monitor" 2>/dev/null || true' EXIT
+          status=0
+          timeout -k 30s 9m python3 .github/scripts/run_android_instrumentation.py \
+            ./gradlew :app:connectedDebugAndroidTest --console=plain \
+            -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true \
+            "-Pandroid.testInstrumentationRunnerArguments.class=$selected" || status=$?
+          echo "Instrumentation exit code $status" | tee "$out/exit.txt"
+          if [ "$status" -ne 0 ]; then
+            timeout 12 adb logcat -d -t 3500 -v threadtime > "$out/failure.log" || true
+            timeout 12 adb shell dumpsys activity activities > "$out/activity.txt" || true
+            timeout 12 adb exec-out run-as ru.gleb.readingjournal tar -C files -cf - screenshots/rel02a > "$out/trace.tar" || true
+          fi
+          save_config after
+          grep -E 'TestRunner: (started|finished|failed):|MULTIPLE scroll=| STALL | END SystemThemeTest including Compose rule' "$out/runner.log" || true
+          diff -u "$out/before.txt" "$out/after.txt"
+          exit "$status"
+          SH
+          bash -n "$RUNNER_TEMP/rel02c-run.sh"
+      - name: Run five REL-02C methods in a single instrumentation on API 34
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
+        with:
+          emulator-build: '16863232'
+          api-level: 34
+          arch: x86_64
+          target: default
+          profile: pixel_2
+          disable-linux-hw-accel: false
+          disable-animations: false
+          emulator-options: -accel on -no-window -gpu swiftshader -noaudio -no-boot-anim -camera-back none -no-metrics -wipe-data -no-snapshot
+          script: bash "$RUNNER_TEMP/rel02c-run.sh"
+      - name: Check exact JUnit results, single PID, both pairs and teardown
+        if: always()
+        shell: bash
+        run: |
+          PYTHONPATH=.github/scripts python3 - <<'PY' 2>&1 | tee api34-evidence/validation.txt
+          import os, re
+          from pathlib import Path
+          from verify_test_results import verify
+
+          out = Path('api34-evidence')
+          expected = (out / 'selected.txt').read_text().splitlines()
+          result_dir = Path('app/build/outputs/androidTest-results/connected/debug')
+          actual = verify(result_dir, 5, exact=True)
+          if actual != {tuple(item.split('#')) for item in expected}:
+              raise SystemExit(f'Unexpected set of test methods {actual}')
+          log = (out / 'runner.log').read_text(errors='replace')
+          pattern = r'(\d+)\s+\d+\s+I\s+TestRunner\s*:\s+(started|finished):\s+(\w+)\(([\w.]+)\)'
+          events = [(pid, action, cls + '#' + test) for pid, action, test, cls in re.findall(pattern, log)]
+          for event in events:
+              print(*event)
+          start = [name for pid, action, name in events if action == 'started']
+          if len({pid for pid, _, _ in events}) != 1 or sorted(start) != sorted(expected):
+              raise SystemExit('Missing TestRunner evidence or changed PID')
+          if [(a, n) for _, a, n in events] != [(a, n) for n in start for a in ('started', 'finished')]:
+              raise SystemExit('Missing or unordered start/finish events')
+          for i in (1, 3):
+              if start.index(expected[i+1]) != start.index(expected[i]) + 1:
+                  raise SystemExit('Required adjacent pair absent: ' + expected[i])
+          if 'END SystemThemeTest including Compose rule' not in log:
+              raise SystemExit('No evidence of Compose rule teardown')
+          if (out / 'before.txt').read_bytes() != (out / 'after.txt').read_bytes():
+              raise SystemExit('Device settings changed')
+          screens = Path('app/build/emulator-screenshots/screenshots')
+          metadata = (screens / 'rev02-metadata.txt').read_text().splitlines()
+          for theme in ('light', 'dark'):
+              for scale in ('1.0', '2.0'):
+                  name = f"rev02-{os.environ['GITHUB_SHA'][:8]}-ui04-fixes-{theme}-font{scale}-confirmed-pages.png"
+                  rows = [line for line in metadata if line.startswith(name + ' | ')]
+                  required = ['sourceSha=' + os.environ['GITHUB_SHA'], 'API=34', 'theme=' + theme.upper(),
+                              'fontScale=' + scale, 'orientation=1', 'scenario=MULTIPLE']
+                  if len(rows) != 1 or not set(required).issubset(rows[0].split(' | ')) or not (screens / name).is_file():
+                      raise SystemExit('Missing or inconsistent screenshot metadata: ' + name)
+                  print(rows[0])
+          print('REL-02C evidence complete. This targeted run is not Full acceptance.')
+          PY
+      - name: Upload diagnostic evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: rel-02c-api34-${{ github.sha }}-attempt-${{ github.run_attempt }}
+          path: |
+            api34-evidence/
+            app/build/outputs/androidTest-results/connected/debug/**/TEST-*.xml
+            app/build/outputs/androidTest-results/connected/debug/**/logcat-*.txt
+            app/build/emulator-screenshots/
+            app/build/android-diagnostics/
+            app/build/connected-debug.log
+          retention-days: 7
+          if-no-files-found: error
