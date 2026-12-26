@@ -1,5 +1,9 @@
 package ru.gleb.readingjournal.ui.overview
 
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.gestures.BringIntoViewSpec
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
@@ -15,18 +19,21 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import ru.gleb.readingjournal.ui.designsystem.coverPainter
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.scrollBy
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 import ru.gleb.readingjournal.R
 import ru.gleb.readingjournal.ui.designsystem.*
 
 const val ReadingSubtitle = "Не количество страниц, а глубина понимания."
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 fun CurrentlyReading(
     state: CurrentlyReadingUi,
@@ -37,34 +44,85 @@ fun CurrentlyReading(
     onMovePin: (BookId, Direction) -> Unit,
 ) {
     val chrome = LocalChromeObstruction.current
+    val bottomObstruction = with(LocalDensity.current) { chrome.bottom.roundToPx() }
+    val defaultFocusScroll = LocalBringIntoViewSpec.current
+    val focusScroll = remember(defaultFocusScroll, bottomObstruction) {
+        object : BringIntoViewSpec {
+            override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float =
+                defaultFocusScroll.calculateScrollDistance(
+                    offset, size, (containerSize - bottomObstruction).coerceAtLeast(0f),
+                )
+        }
+    }
+    val scope = rememberCoroutineScope()
+    val lastBookKey = state.books.lastOrNull()?.id?.value
     val canReorder = state.pins.size > 1
     var editingOrder by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(canReorder) { if (!canReorder) editingOrder = false }
-    LazyColumn(Modifier.chromeScroll().fillMaxSize().testTag("reading-feed"), state = scroll,
-        contentPadding = PaddingValues(start = Space.lg, end = Space.lg, top = chrome.top, bottom = chrome.bottom),
-        verticalArrangement = Arrangement.spacedBy(Space.md)) {
-        item(key = "subtitle") {
-            Text(ReadingSubtitle, Modifier.testTag("reading-subtitle"), style = JournalType.secondary,
-                color = LocalJournalColors.current.textSecondary)
-            if (canReorder) {
-                JournalButton(if (editingOrder) "Готово" else "Изменить порядок",
-                    { editingOrder = !editingOrder }, Modifier.testTag("pin-order-toggle"), kind = ButtonKind.TEXT)
+    CompositionLocalProvider(LocalBringIntoViewSpec provides focusScroll) {
+        LazyColumn(
+            Modifier.chromeScroll().fillMaxSize().testTag("reading-feed").semantics {
+                // Show-on-screen can request zero movement when the target is behind the island.
+                scrollBy { _, delta ->
+                    val canScroll = when {
+                        delta > 0f -> scroll.canScrollForward
+                        delta < 0f -> scroll.canScrollBackward
+                        else -> scroll.lastCardRevealOffset(lastBookKey) > 0f
+                    }
+                    if (canScroll) {
+                        scope.launch {
+                            if (delta != 0f) scroll.animateScrollBy(delta)
+                            if (delta >= 0f) {
+                                val remaining = scroll.lastCardRevealOffset(lastBookKey)
+                                if (remaining > 0f) scroll.animateScrollBy(remaining)
+                            }
+                        }
+                    }
+                    canScroll
+                }
+            },
+            state = scroll,
+            contentPadding = PaddingValues(start = Space.lg, end = Space.lg, top = chrome.top, bottom = chrome.bottom),
+            verticalArrangement = Arrangement.spacedBy(Space.md),
+        ) {
+            item(key = "subtitle") {
+                Text(ReadingSubtitle, Modifier.testTag("reading-subtitle"), style = JournalType.secondary,
+                    color = LocalJournalColors.current.textSecondary)
+                if (canReorder) {
+                    JournalButton(if (editingOrder) "Готово" else "Изменить порядок",
+                        { editingOrder = !editingOrder }, Modifier.testTag("pin-order-toggle"), kind = ButtonKind.TEXT)
+                }
             }
-        }
-        if (state.books.isEmpty()) {
-            item(key = "empty") {
-                JournalEmpty("Нет активных книг", "Здесь появятся книги со статусом «Читаю».",
-                    Modifier.fillMaxWidth().testTag("reading-empty"))
+            if (state.books.isEmpty()) {
+                item(key = "empty") {
+                    JournalEmpty("Нет активных книг", "Здесь появятся книги со статусом «Читаю».",
+                        Modifier.fillMaxWidth().testTag("reading-empty"))
+                }
             }
-        }
-        items(state.books, key = { it.id.value }) { book ->
-            ReadingCard(book, state.pins.indexOf(book.id), state.pins.lastIndex, canReorder && editingOrder,
-                onOpenBook = { onOpenBook(book.id) },
-                onRecord = { onRecord(book.id, book.cycleId) },
-                onTogglePin = { onTogglePin(book.id) },
-                onMovePin = { direction -> onMovePin(book.id, direction) })
+            items(state.books, key = { it.id.value }) { book ->
+                // The card's popup menu scrolls in its own window.
+                CompositionLocalProvider(LocalBringIntoViewSpec provides defaultFocusScroll) {
+                    ReadingCard(book, state.pins.indexOf(book.id), state.pins.lastIndex, canReorder && editingOrder,
+                        onOpenBook = { onOpenBook(book.id) },
+                        onRecord = { onRecord(book.id, book.cycleId) },
+                        onTogglePin = { onTogglePin(book.id) },
+                        onMovePin = { direction -> onMovePin(book.id, direction) })
+                }
+            }
         }
     }
+}
+
+private fun LazyListState.lastCardRevealOffset(lastBookKey: String?): Float {
+    val layout = layoutInfo
+    val card = layout.visibleItemsInfo.lastOrNull() ?: return 0f
+    // A tall card cannot fit between the islands. Once its lower actions have entered the
+    // viewport, reveal those actions too, without jumping over the body of a very long card.
+    val clearEnd = layout.viewportEndOffset - layout.afterContentPadding
+    if (card.key != lastBookKey || card.offset + card.size / 2 > clearEnd ||
+        card.offset + card.size > layout.viewportEndOffset + layout.afterContentPadding
+    ) return 0f
+    return (card.offset + card.size - clearEnd).coerceAtLeast(0).toFloat()
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -90,7 +148,7 @@ private fun ReadingCard(
                     style = JournalType.caption, color = colors.accent)
                 Row(horizontalArrangement = Arrangement.spacedBy(Space.md)) {
                     JournalCover(book.title, book.author, id, Modifier.width(72.dp).testTag("cover-$id"),
-                        painter = book.cover?.let { painterResource(it) })
+                        painter = coverPainter(book.cover, book.coverKey))
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
                         Text(book.title, Modifier.semantics { heading() }, style = JournalType.card)
                         Text(book.author, style = JournalType.secondary, color = colors.textSecondary)

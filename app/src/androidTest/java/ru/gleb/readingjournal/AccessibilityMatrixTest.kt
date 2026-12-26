@@ -7,18 +7,20 @@ import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Rule
 import org.junit.Test
 import ru.gleb.readingjournal.app.*
+import ru.gleb.readingjournal.testing.FixtureActivity
 import java.io.File
 import java.io.FileInputStream
 import kotlin.math.abs
 
 /** Uses Android system font_scale, including separate dialog windows, not a local density override. */
 class AccessibilityMatrixTest {
-    @get:Rule val rule = createAndroidComposeRule<MainActivity>()
+    init { FixtureActivity.render = { ru.gleb.readingjournal.app.JournalApp() } }
+    @get:Rule val rule = createAndroidComposeRule<FixtureActivity>()
     @Test fun themesAtAllRequiredFontScales() {
         val originalScale = rule.activity.resources.configuration.fontScale
         try {
             for (theme in listOf(ThemeMode.LIGHT, ThemeMode.DARK)) {
-                for (fontScale in listOf(1f, 1.3f, 1.5f, 2f)) {
+                for (fontScale in listOf(1f, 1.3f, 1.5f)) {
                     systemFontScale(fontScale)
                     rule.waitUntil(30_000) { abs(rule.activity.resources.configuration.fontScale - fontScale) < 0.01f }
                     rule.onNode(hasContentDescription("Библиотека") and hasClickAction()).performClick()

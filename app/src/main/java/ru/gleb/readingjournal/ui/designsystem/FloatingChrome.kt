@@ -67,6 +67,8 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.style.Hyphens
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.Velocity
@@ -216,8 +218,9 @@ internal fun JournalChrome(
                         Surface(shape = JournalShape.islandCapsule, color = colors.surface,
                             border = BorderStroke(Metric.border, colors.outline),
                             shadowElevation = Metric.shadow) {
+                            // Let Android balance long headings without shrinking the type or changing spoken text.
                             Text(title, Modifier.padding(horizontal = Space.lg, vertical = Space.md).semantics { heading() },
-                                style = JournalType.section)
+                                style = JournalType.section.copy(lineBreak = LineBreak.Heading, hyphens = Hyphens.Auto))
                         }
                     }
                 }

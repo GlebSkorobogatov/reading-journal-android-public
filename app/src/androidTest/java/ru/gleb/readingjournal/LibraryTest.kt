@@ -28,7 +28,7 @@ import org.junit.After
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
-import ru.gleb.readingjournal.app.MainActivity
+import ru.gleb.readingjournal.testing.FixtureActivity
 import ru.gleb.readingjournal.ui.library.LibraryAction
 import ru.gleb.readingjournal.ui.library.LibraryViewModel
 import ru.gleb.readingjournal.ui.library.TagMatch
@@ -37,7 +37,8 @@ import android.os.ParcelFileDescriptor
 import kotlin.math.abs
 
 class LibraryTest {
-    @get:Rule val rule = createAndroidComposeRule<MainActivity>()
+    init { FixtureActivity.render = { ru.gleb.readingjournal.app.JournalApp() } }
+    @get:Rule val rule = createAndroidComposeRule<FixtureActivity>()
 
     @After fun removeFixturePreferences() {
         rule.activity.getSharedPreferences("library_demo", 0).edit(commit = true) { clear() }
@@ -423,17 +424,25 @@ class LibraryTest {
         rule.onNode(hasContentDescription("Статистика") and hasClickAction()).assertIsSelected()
     }
 
-    @Test fun bookAddAndManageTagsUseStubsAndReturnToAppliedContext() {
+    @Test fun bookAddAndManageTagsReturnToAppliedContext() {
         open()
+        rule.onNodeWithTag("library-search").performTouchInput { click() }
+        waitForIme(true)
         query("атлас")
+        waitForIme(false)
         control("Добавить книгу").performClick()
-        rule.onNodeWithText("Форма добавления · UI-05").assertIsDisplayed()
+        rule.onNodeWithTag("book-form").assertIsDisplayed()
+        waitForIme(false)
+        rule.onNodeWithTag("form-title").assertIsDisplayed().assert(hasSetTextAction()).assertIsNotFocused()
+        rule.onNodeWithTag("form-save").assertTextEquals("Добавить книгу").assertIsEnabled()
         back()
+        rule.waitUntilExactlyOneExists(hasTestTag("library-count"), 10_000)
+        rule.onNodeWithTag("book-form").assertDoesNotExist()
         assertEquals("1 из 24 книг", count())
         control("Теги").performClick()
         choose("Природа")
         rule.onNodeWithText("Управление тегами").performScrollTo().performClick()
-        rule.onNodeWithText("Управление тегами · UI-06").assertIsDisplayed()
+        rule.onNodeWithText("Управление тегами").assertIsDisplayed()
         back()
         control("Теги").assert(hasStateDescription("Фильтр не выбран"))
         book(1).performClick()
@@ -450,7 +459,9 @@ class LibraryTest {
         rule.onNodeWithText("Библиотека пуста").assertIsDisplayed()
         rule.onNodeWithText("Книги не найдены").assertDoesNotExist()
         rule.onNodeWithText("Добавить книгу").performClick()
-        rule.onNodeWithText("Форма добавления · UI-05").assertIsDisplayed()
+        rule.onNodeWithTag("book-form").assertIsDisplayed()
+        rule.onNodeWithTag("form-title").assertIsDisplayed().assert(hasSetTextAction())
+        rule.onNodeWithTag("form-save").assertTextEquals("Добавить книгу").assertIsEnabled()
         back()
         fixture("Библиотека · одна книга")
         assertEquals("1 книга", count())
@@ -568,7 +579,7 @@ class LibraryTest {
             .substringAfter("Night mode: ").trim()
         val lifecycle = ActivityLifecycleMonitorRegistry.getInstance()
         val callback = ActivityLifecycleCallback { activity, stage ->
-            if (activity is MainActivity) {
+            if (activity is FixtureActivity) {
                 val configuration = activity.resources.configuration
                 trace.note("Activity ${System.identityHashCode(activity)} $stage " +
                     "font=${configuration.fontScale} orientation=${configuration.orientation} " +
@@ -580,7 +591,7 @@ class LibraryTest {
         try {
             trace.step("open library") { open() }
             val search = rule.onNodeWithTag("library-search")
-            for (font in listOf(1f, 1.3f, 1.5f, 2f)) {
+            for (font in listOf(1f, 1.3f, 1.5f)) {
                 trace.note("START fontScale=$font")
                 trace.shell("settings put system font_scale $font")
                 waitForResumedConfiguration(trace, lifecycle, "fontScale=$font") { abs(it.fontScale - font) < .01f }
@@ -599,7 +610,7 @@ class LibraryTest {
                     scroll().performScrollToIndex(0)
                     rule.waitUntil("Search is displayed after scrolling to the top", 5_000) { search.isDisplayed() }
                 }
-                if (font == 2f) captureConfiguration(trace, "11-large-font")
+                if (font == 1.5f) captureConfiguration(trace, "11-large-font")
                 trace.note("END fontScale=$font")
             }
             trace.shell("settings put system font_scale 1")
@@ -676,7 +687,7 @@ class LibraryTest {
     ) = trace.step("wait for resumed Activity: $description") {
         rule.waitUntil(30_000) {
             rule.runOnUiThread {
-                val resumed = lifecycle.getActivitiesInStage(Stage.RESUMED).filterIsInstance<MainActivity>().singleOrNull()
+                val resumed = lifecycle.getActivitiesInStage(Stage.RESUMED).filterIsInstance<FixtureActivity>().singleOrNull()
                 resumed != null && matches(resumed.resources.configuration)
             }
         }

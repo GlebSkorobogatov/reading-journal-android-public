@@ -35,7 +35,7 @@ import org.junit.Rule
 import org.junit.Test
 import kotlin.time.Duration.Companion.minutes
 import ru.gleb.readingjournal.app.JournalApp
-import ru.gleb.readingjournal.app.ShellViewModel
+import ru.gleb.readingjournal.app.FixtureShellViewModel
 import ru.gleb.readingjournal.demo.DemoAction
 import ru.gleb.readingjournal.demo.DemoScenario
 import ru.gleb.readingjournal.demo.ReadingDemoViewModel
@@ -49,7 +49,7 @@ class RootTouchHandoffTest {
 
     private lateinit var activity: ComponentActivity
     private lateinit var root: SemanticsNode
-    private lateinit var shell: ShellViewModel
+    private lateinit var shell: FixtureShellViewModel
     private var eventTime = 0L
     private var downTime = 0L
 
@@ -241,7 +241,7 @@ class RootTouchHandoffTest {
 
     private fun start() {
         activity = rule.activity
-        shell = ViewModelProvider(activity)[ShellViewModel::class.java]
+        shell = ViewModelProvider(activity)[FixtureShellViewModel::class.java]
         eventTime = SystemClock.uptimeMillis()
         rule.setContent {
             // The compact Statistics overview can fit on a tall emulator. Exercise the

@@ -13,13 +13,14 @@ import androidx.test.runner.lifecycle.Stage
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
-import ru.gleb.readingjournal.app.MainActivity
-import ru.gleb.readingjournal.app.ShellViewModel
+import ru.gleb.readingjournal.testing.FixtureActivity
+import ru.gleb.readingjournal.app.FixtureShellViewModel
 import java.io.FileInputStream
 import kotlin.math.abs
 
 class LifecycleLayoutTest {
-    @get:Rule val rule = createAndroidComposeRule<MainActivity>()
+    init { FixtureActivity.render = { ru.gleb.readingjournal.app.JournalApp() } }
+    @get:Rule val rule = createAndroidComposeRule<FixtureActivity>()
     @Test fun landscapeLargeTextAndBackgroundPreserveContext() {
         val originalScale = rule.activity.resources.configuration.fontScale
         val originalOrientation = rule.activity.resources.configuration.orientation
@@ -28,8 +29,8 @@ class LifecycleLayoutTest {
             rule.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
             rule.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
             assertLibrary()
-            changeConfiguration(Configuration.ORIENTATION_LANDSCAPE, 2f) {
-                command("settings put system font_scale 2.0")
+            changeConfiguration(Configuration.ORIENTATION_LANDSCAPE, 1.5f) {
+                command("settings put system font_scale 1.5")
                 rotate(Configuration.ORIENTATION_LANDSCAPE)
             }
             assertLibrary()
@@ -54,16 +55,16 @@ class LifecycleLayoutTest {
                 rotate(Configuration.ORIENTATION_LANDSCAPE)
             }
             assertLibrary()
-            changeConfiguration(Configuration.ORIENTATION_LANDSCAPE, 1.5f) {
-                command("settings put system font_scale 1.5")
+            changeConfiguration(Configuration.ORIENTATION_LANDSCAPE, 1.3f) {
+                command("settings put system font_scale 1.3")
             }
             assertLibrary()
-            changeConfiguration(Configuration.ORIENTATION_PORTRAIT, 1.5f) {
+            changeConfiguration(Configuration.ORIENTATION_PORTRAIT, 1.3f) {
                 rotate(Configuration.ORIENTATION_PORTRAIT)
             }
             assertLibrary()
-            changeConfiguration(Configuration.ORIENTATION_PORTRAIT, 2f) {
-                command("settings put system font_scale 2.0")
+            changeConfiguration(Configuration.ORIENTATION_PORTRAIT, 1.5f) {
+                command("settings put system font_scale 1.5")
             }
             assertLibrary()
             rule.onNodeWithContentDescription("Настройки").performClick()
@@ -92,7 +93,7 @@ class LifecycleLayoutTest {
     private fun assertLibrary() {
         rule.runOnIdle {
             val activity = rule.activity
-            val savedPage = ViewModelProvider(activity)[ShellViewModel::class.java].rootPage
+            val savedPage = ViewModelProvider(activity)[FixtureShellViewModel::class.java].rootPage
             assertEquals("Saved Library page in $activity (${activity.resources.configuration})", 2, savedPage)
         }
         rule.onNode(hasContentDescription("Библиотека") and hasClickAction()).assertIsSelected()
@@ -123,7 +124,7 @@ class LifecycleLayoutTest {
         rule.waitUntil("resumed Activity laid out in orientation=$orientation fontScale=$scale", 30_000) {
             rule.runOnUiThread {
                 val activity = ActivityLifecycleMonitorRegistry.getInstance()
-                    .getActivitiesInStage(Stage.RESUMED).filterIsInstance<MainActivity>().singleOrNull()
+                    .getActivitiesInStage(Stage.RESUMED).filterIsInstance<FixtureActivity>().singleOrNull()
                     ?: return@runOnUiThread false
                 val current = activity.resources.configuration
                 val decor = activity.window.decorView

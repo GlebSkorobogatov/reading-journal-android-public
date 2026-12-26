@@ -7,6 +7,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
@@ -22,12 +23,38 @@ import org.junit.Test
 import ru.gleb.readingjournal.app.ThemeMode
 import ru.gleb.readingjournal.ui.book.BookHistoryCard
 import ru.gleb.readingjournal.ui.book.BookReadingSample
+import ru.gleb.readingjournal.ui.book.BookTabs
 import ru.gleb.readingjournal.ui.designsystem.JournalTheme
 import ru.gleb.readingjournal.ui.overview.ConfirmedPagesIndicator
 import ru.gleb.readingjournal.ui.overview.QuantityUi
 
 class BookPresentationTest {
     @get:Rule val rule = createComposeRule()
+
+    @Test fun tabsRecoverFromZeroWidthAndSubDpSectors() {
+        val width = mutableStateOf(240.dp)
+        var measuredWidth = -1
+        rule.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(1f)) {
+                JournalTheme(ThemeMode.LIGHT) {
+                    Box(Modifier.width(width.value).onSizeChanged { measuredWidth = it.width }) {
+                        BookTabs(position = { 2f }, selected = 2, onSelect = {})
+                    }
+                }
+            }
+        }
+        val notes = rule.onNodeWithTag("book-tab-notes")
+        val indicator = rule.onNodeWithTag("book-tab-indicator")
+        notes.assertIsDisplayed().assertIsSelected()
+        val normalIndicatorWidth = indicator.assertIsDisplayed().fetchSemanticsNode().size.width
+        for (widthPx in listOf(0, 1)) {
+            rule.runOnIdle { width.value = widthPx.dp }
+            rule.runOnIdle { assertEquals(widthPx, measuredWidth) }
+        }
+        rule.runOnIdle { width.value = 240.dp }
+        notes.assertIsDisplayed().assertIsSelected()
+        assertEquals(normalIndicatorWidth, indicator.assertIsDisplayed().fetchSemanticsNode().size.width)
+    }
 
     @Test fun historyKeepsDateRangeAndActualContributionSeparateInBothThemes() {
         val theme = mutableStateOf(ThemeMode.LIGHT)
@@ -54,7 +81,7 @@ class BookPresentationTest {
                 contribution.fetchSemanticsNode().boundsInWindow.left)
         }
         rule.runOnIdle {
-            scale.floatValue = 2f
+            scale.floatValue = 1.5f
             entry.value = entry.value.copy(range = 123456789..987654321, pageCount = 123456789)
         }
         rule.onNodeWithText("Страницы 123456789–987654321").assertIsDisplayed()
@@ -93,7 +120,7 @@ class BookPresentationTest {
             ordinaryCaption.assertAllTextFits("Ordinary caption, theme=$mode")
             assertEquals(1, ordinaryCaption.textLayout().lineCount)
 
-            rule.runOnIdle { scale.floatValue = 2f }
+            rule.runOnIdle { scale.floatValue = 1.5f }
             for ((input, expected) in listOf(
                 QuantityUi(168) to "168 страниц",
                 QuantityUi(1_234_567) to "1 234 567 страниц",

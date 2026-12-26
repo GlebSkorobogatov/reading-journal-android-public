@@ -17,7 +17,7 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
+import ru.gleb.readingjournal.ui.designsystem.coverPainter
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
@@ -100,7 +100,7 @@ internal fun BookHeader(
     overflow: BookHeaderScroll? = null,
 ) {
     val fontScale = LocalDensity.current.fontScale
-    val cover = book.cover?.let { painterResource(it) }
+    val cover = coverPainter(book.cover, book.coverKey)
     val colors = LocalJournalColors.current
     val detailsRight = if (wideAndShort) 1f else (fraction * 2f).coerceAtMost(1f)
     val moveUp = if (wideAndShort) 1f else (fraction * 2f - 1f).coerceIn(0f, 1f)
@@ -252,7 +252,7 @@ internal fun BookTabs(position: () -> Float, selected: Int, onSelect: (Int) -> U
         val to = (from + 1).coerceAtMost(BookTab.entries.lastIndex)
         val width = with(LocalDensity.current) {
             lerp(labelWidths[from].intValue, labelWidths[to].intValue, p - from).toDp()
-        }.coerceIn(1.dp, sector)
+        }.coerceAtLeast(1.dp).coerceAtMost(sector)
         Box(Modifier.align(Alignment.BottomStart).offset(x = sector * (p + .5f) - width / 2)
             .size(width, Metric.indicatorHeight).background(colors.accent).testTag("book-tab-indicator"))
     }

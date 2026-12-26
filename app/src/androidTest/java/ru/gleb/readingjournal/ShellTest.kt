@@ -6,11 +6,12 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import ru.gleb.readingjournal.app.MainActivity
+import ru.gleb.readingjournal.testing.FixtureActivity
 
 @RunWith(AndroidJUnit4::class)
 class ShellTest {
-    @get:Rule val rule = createAndroidComposeRule<MainActivity>()
+    init { FixtureActivity.render = { ru.gleb.readingjournal.app.JournalApp() } }
+    @get:Rule val rule = createAndroidComposeRule<FixtureActivity>()
     @Test fun tabsSettingsBackAndRotation() {
         rule.onNodeWithText("Не количество страниц, а глубина понимания.").assertIsDisplayed()
         rule.onNodeWithContentDescription("Библиотека").performClick()

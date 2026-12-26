@@ -79,8 +79,30 @@ fun LineIcon(name: String) {
                         moveTo(tail, 6f); lineTo(tip, 12f); lineTo(tail, 18f)
                     }, color, style = outline)
                 }
+                "Календарь" -> drawPath(Path().apply {
+                    moveTo(5f, 6f)
+                    lineTo(19f, 6f)
+                    lineTo(19f, 20f)
+                    lineTo(5f, 20f)
+                    close()
+                    moveTo(5f, 10f); lineTo(19f, 10f)
+                    moveTo(8f, 4f); lineTo(8f, 8f)
+                    moveTo(16f, 4f); lineTo(16f, 8f)
+                }, color, style = outline)
                 "Назад" -> drawPath(Path().apply {
                     moveTo(15f, 4f); lineTo(7f, 12f); lineTo(15f, 20f)
+                }, color, style = outline)
+                "Редактировать" -> drawPath(Path().apply {
+                    moveTo(3f, 21f)
+                    lineTo(4f, 16f)
+                    lineTo(16.5f, 3.5f)
+                    quadraticTo(18f, 2f, 19.5f, 3.5f)
+                    lineTo(20.5f, 4.5f)
+                    quadraticTo(22f, 6f, 20.5f, 7.5f)
+                    lineTo(8f, 20f)
+                    close()
+                    moveTo(14.5f, 5.5f)
+                    lineTo(18.5f, 9.5f)
                 }, color, style = outline)
                 "Информация о книге" -> {
                     drawCircle(color, radius = 8f, center = Offset(12f, 12f), style = outline)

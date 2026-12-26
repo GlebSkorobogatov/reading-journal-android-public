@@ -15,13 +15,14 @@ import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
-import ru.gleb.readingjournal.app.MainActivity
+import ru.gleb.readingjournal.testing.FixtureActivity
 import java.io.File
 
 class ShellPolishTest {
-    @get:Rule val rule = createAndroidComposeRule<MainActivity>()
+    init { FixtureActivity.render = { ru.gleb.readingjournal.app.JournalApp() } }
+    @get:Rule val rule = createAndroidComposeRule<FixtureActivity>()
 
-    @Test fun placeholdersStayCenteredBetweenBarsInBothThemes() {
+    @Test fun libraryBookAndAchievementsRespectChromeInBothThemes() {
         for (theme in listOf("Светлая", "Тёмная")) {
             rule.onNodeWithContentDescription("Настройки").performClick()
             rule.onNodeWithText(theme).performClick()
@@ -35,20 +36,33 @@ class ShellPolishTest {
             rule.onNode(hasContentDescription("Библиотека") and hasClickAction()).assertIsSelected()
             screenshot("polish-$theme-library")
 
-            // Book Information and Achievements still use the shared placeholder layout.
             rule.onNode(hasContentDescription("Читаю сейчас") and hasClickAction()).performClick()
             rule.onNodeWithTag("reading-feed").performScrollToNode(hasTestTag("open-atlas"))
             rule.onNodeWithTag("open-atlas").performClick()
             rule.onNodeWithTag("book-details-atlas").assertIsDisplayed()
             rule.onNodeWithTag("book-information").performClick()
             rule.onNodeWithText("Информация о книге").assertIsDisplayed()
-            assertPlaceholderCentered("Book information/$theme")
+            val info = rule.onNodeWithTag("book-info").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            val back = rule.onNodeWithContentDescription("Назад").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            val edit = rule.onNodeWithContentDescription("Редактировать").assertIsDisplayed()
+                .assertHasClickAction().fetchSemanticsNode().boundsInRoot
+            assertEquals("Book actions are vertically aligned in $theme", back.center.y, edit.center.y, 1f)
+            assertTrue("Information starts below the two actions in $theme", info.top >= maxOf(back.bottom, edit.bottom))
+            assertTrue("Back is on the left, edit on the right", back.right < info.center.x && edit.left > info.center.x)
+            rule.onNodeWithTag("info-title").assertTextEquals("Атлас тихих открытий").assertIsDisplayed()
+            rule.onNodeWithTag("info-author").assertTextEquals("Анна Северная").assertIsDisplayed()
             rule.onNodeWithContentDescription("Назад").performClick()
             rule.onNodeWithTag("book-details-atlas").assertIsDisplayed()
             rule.onNodeWithContentDescription("Назад").performClick()
             rule.onNode(hasContentDescription("Статистика") and hasClickAction()).performClick()
             rule.onNodeWithTag("xp-card").performClick()
-            assertPlaceholderCentered("Achievements/$theme")
+            val level = rule.onNodeWithTag("achievement-level").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            val top = rule.onNodeWithContentDescription("Назад").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            val viewport = rule.onNodeWithTag("page-Achievements").fetchSemanticsNode().boundsInRoot
+            assertTrue("The level starts below the top island in $theme", level.top >= top.bottom)
+            assertEquals("Centered level card in $theme", viewport.center.x, level.center.x, 1f)
+            rule.onNodeWithTag("placeholder-content").assertDoesNotExist()
+            rule.onNodeWithTag("chrome-tabs").assertDoesNotExist()
             rule.onNodeWithContentDescription("Назад").performClick()
         }
         // Android resource render with the emulator's adaptive mask, not a Samsung screenshot.
@@ -144,13 +158,6 @@ class ShellPolishTest {
             (frame.left - previousX) * direction > 1f)
         assertTrue("Settings must still cross the viewport in an intermediate frame: $case, distance=$distance",
             distance < initial.width - 1f)
-    }
-
-    private fun assertPlaceholderCentered(case: String) {
-        val viewport = rule.onNodeWithTag("placeholder-viewport").fetchSemanticsNode().boundsInRoot
-        val content = rule.onNodeWithTag("placeholder-content").fetchSemanticsNode().boundsInRoot
-        assertEquals("Empty state vertical centre: $case", viewport.center.y, content.center.y, 1f)
-        assertEquals("Empty state horizontal centre: $case", viewport.center.x, content.center.x, 1f)
     }
 
     private fun settingsBounds(): Rect {

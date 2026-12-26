@@ -59,7 +59,7 @@ class LibraryStateTest {
     @Test fun everyAutomaticSortHonorsBothDirections() {
         val a = books[0].copy(author = "Аркадий", lastRead = LocalDate.of(2026, 1, 2))
         val b = books[1].copy(author = "Борис", lastRead = LocalDate.of(2026, 1, 1),
-            cycles = listOf(DemoCycle(1, 1.5)))
+            cycles = listOf(CycleRating(1, 1.5)))
         val ascendingFirst = mapOf(
             LibrarySortKey.ADDED to b, LibrarySortKey.LAST_READ to b, LibrarySortKey.TITLE to a,
             LibrarySortKey.AUTHOR to a, LibrarySortKey.PROGRESS to b, LibrarySortKey.RATING to b,
@@ -150,7 +150,7 @@ class LibraryStateTest {
         assertEquals(180, book.reached)
         assertEquals(41, book.confirmedPages)
         assertEquals(36, book.percent)
-        assertEquals(.36f, book.progress, .001f)
+        assertEquals(.36f, checkNotNull(book.progress), .001f)
         assertEquals(4.5, book.rating)
         assertNull(books[1].rating)
         assertEquals(100, books[2].percent)
