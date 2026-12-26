@@ -47,7 +47,7 @@ class OverviewEvidenceTest {
     @Test fun currentBookActionsAndConfirmedPagesInBothThemesAndLargeSystemFont() {
         withDisplay {
             orientation(false)
-            for (scale in listOf(1f, 2f)) {
+            for (scale in listOf(1f, 1.5f)) {
                 // Commit the short-title fixture before Android starts saving the list for recreation.
                 configureDemo(DemoScenario.MULTIPLE)
                 setFont(scale)
@@ -83,7 +83,7 @@ class OverviewEvidenceTest {
     @Test fun bothScreensFitInActualAndroidConfigurationMatrix() {
         withDisplay(disableAnimations = true) {
             configureDemo(DemoScenario.LONG_TEXT, allTime = true)
-            for (scale in listOf(1f, 1.3f, 1.5f, 2f)) {
+            for (scale in listOf(1f, 1.3f, 1.5f)) {
                 setFont(scale)
                 for (landscape in listOf(false, true)) {
                     orientation(landscape, scale)

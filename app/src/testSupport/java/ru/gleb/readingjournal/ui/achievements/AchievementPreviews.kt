@@ -28,6 +28,6 @@ private fun CollectionPreview() = PreviewAchievements(ThemeMode.LIGHT, DemoScena
 @Composable
 private fun MasteryPreview() = PreviewAchievements(ThemeMode.DARK, DemoScenario.LONG_TEXT)
 
-@Preview(name = "Неполная история", widthDp = 320, heightDp = 720, fontScale = 2f)
+@Preview(name = "Неполная история", widthDp = 320, heightDp = 720, fontScale = 1.5f)
 @Composable
 private fun HistoricalPreview() = PreviewAchievements(ThemeMode.LIGHT, DemoScenario.HISTORICAL)

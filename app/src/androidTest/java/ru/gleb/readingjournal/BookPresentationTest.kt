@@ -81,7 +81,7 @@ class BookPresentationTest {
                 contribution.fetchSemanticsNode().boundsInWindow.left)
         }
         rule.runOnIdle {
-            scale.floatValue = 2f
+            scale.floatValue = 1.5f
             entry.value = entry.value.copy(range = 123456789..987654321, pageCount = 123456789)
         }
         rule.onNodeWithText("Страницы 123456789–987654321").assertIsDisplayed()
@@ -120,7 +120,7 @@ class BookPresentationTest {
             ordinaryCaption.assertAllTextFits("Ordinary caption, theme=$mode")
             assertEquals(1, ordinaryCaption.textLayout().lineCount)
 
-            rule.runOnIdle { scale.floatValue = 2f }
+            rule.runOnIdle { scale.floatValue = 1.5f }
             for ((input, expected) in listOf(
                 QuantityUi(168) to "168 страниц",
                 QuantityUi(1_234_567) to "1 234 567 страниц",

@@ -14,7 +14,7 @@ private fun LockedSettingsPreview() {
     SettingsPreview(ThemeMode.LIGHT, DemoJournalZone(DemoZone.MOSCOW, locked = true))
 }
 
-@Preview(name = "Настройки · крупный текст", widthDp = 320, heightDp = 640, fontScale = 2f)
+@Preview(name = "Настройки · крупный текст", widthDp = 320, heightDp = 640, fontScale = 1.5f)
 @Composable
 private fun EditableSettingsPreview() {
     SettingsPreview(ThemeMode.DARK, DemoJournalZone(DemoZone.YEKATERINBURG, locked = false))

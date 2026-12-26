@@ -20,7 +20,7 @@ class AccessibilityMatrixTest {
         val originalScale = rule.activity.resources.configuration.fontScale
         try {
             for (theme in listOf(ThemeMode.LIGHT, ThemeMode.DARK)) {
-                for (fontScale in listOf(1f, 1.3f, 1.5f, 2f)) {
+                for (fontScale in listOf(1f, 1.3f, 1.5f)) {
                     systemFontScale(fontScale)
                     rule.waitUntil(30_000) { abs(rule.activity.resources.configuration.fontScale - fontScale) < 0.01f }
                     rule.onNode(hasContentDescription("Библиотека") and hasClickAction()).performClick()

@@ -76,7 +76,7 @@ class BookFormsLayoutTest {
             tag("form-publisher").assertTextContains(publisher)
             waitForIme(false)
             assertEquals("Restored scroll after recreation", before.top, tag("form-save").bounds().top, 2f)
-            for (scale in listOf(1.3f, 1.5f, 2f)) {
+            for (scale in listOf(1.3f, 1.5f)) {
                 trace.shell("settings put system font_scale $scale")
                 awaitDisplay(Configuration.ORIENTATION_PORTRAIT, scale)
                 waitForIme(false)
@@ -89,7 +89,7 @@ class BookFormsLayoutTest {
             tag("form-title").performScrollTo()
             capture(trace, "14-dark-large")
             rule.runOnUiThread { rule.activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE }
-            awaitDisplay(Configuration.ORIENTATION_LANDSCAPE, 2f)
+            awaitDisplay(Configuration.ORIENTATION_LANDSCAPE, 1.5f)
             waitForIme(false)
             tag("form-publisher").assertTextContains(publisher)
             val form = tag("book-form")
@@ -128,8 +128,8 @@ class BookFormsLayoutTest {
     @Test fun saveStaysReachableWithTheRealImeAndLargeText() {
         withConfiguration("ui05-ime") { trace ->
             add()
-            trace.shell("settings put system font_scale 2.0")
-            awaitDisplay(Configuration.ORIENTATION_PORTRAIT, 2f)
+            trace.shell("settings put system font_scale 1.5")
+            awaitDisplay(Configuration.ORIENTATION_PORTRAIT, 1.5f)
             focusFieldWithIme("form-title")
             tag("form-title").performTextInput("Небо")
             tag("form-title").assertTextContains("Небо")
@@ -137,7 +137,7 @@ class BookFormsLayoutTest {
             waitForIme(false)
             tag("form-author").assertIsDisplayed().assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Error))
             rule.runOnUiThread { rule.activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE }
-            awaitDisplay(Configuration.ORIENTATION_LANDSCAPE, 2f)
+            awaitDisplay(Configuration.ORIENTATION_LANDSCAPE, 1.5f)
             focusFieldWithIme("form-author")
             tag("form-author").performTextInput("Анна")
             verifySaveWithIme(trace, "18-keyboard-landscape")

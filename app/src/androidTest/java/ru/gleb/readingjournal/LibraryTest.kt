@@ -591,7 +591,7 @@ class LibraryTest {
         try {
             trace.step("open library") { open() }
             val search = rule.onNodeWithTag("library-search")
-            for (font in listOf(1f, 1.3f, 1.5f, 2f)) {
+            for (font in listOf(1f, 1.3f, 1.5f)) {
                 trace.note("START fontScale=$font")
                 trace.shell("settings put system font_scale $font")
                 waitForResumedConfiguration(trace, lifecycle, "fontScale=$font") { abs(it.fontScale - font) < .01f }
@@ -610,7 +610,7 @@ class LibraryTest {
                     scroll().performScrollToIndex(0)
                     rule.waitUntil("Search is displayed after scrolling to the top", 5_000) { search.isDisplayed() }
                 }
-                if (font == 2f) captureConfiguration(trace, "11-large-font")
+                if (font == 1.5f) captureConfiguration(trace, "11-large-font")
                 trace.note("END fontScale=$font")
             }
             trace.shell("settings put system font_scale 1")

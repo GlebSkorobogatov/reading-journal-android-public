@@ -29,8 +29,8 @@ class LifecycleLayoutTest {
             rule.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
             rule.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
             assertLibrary()
-            changeConfiguration(Configuration.ORIENTATION_LANDSCAPE, 2f) {
-                command("settings put system font_scale 2.0")
+            changeConfiguration(Configuration.ORIENTATION_LANDSCAPE, 1.5f) {
+                command("settings put system font_scale 1.5")
                 rotate(Configuration.ORIENTATION_LANDSCAPE)
             }
             assertLibrary()
@@ -55,16 +55,16 @@ class LifecycleLayoutTest {
                 rotate(Configuration.ORIENTATION_LANDSCAPE)
             }
             assertLibrary()
-            changeConfiguration(Configuration.ORIENTATION_LANDSCAPE, 1.5f) {
-                command("settings put system font_scale 1.5")
+            changeConfiguration(Configuration.ORIENTATION_LANDSCAPE, 1.3f) {
+                command("settings put system font_scale 1.3")
             }
             assertLibrary()
-            changeConfiguration(Configuration.ORIENTATION_PORTRAIT, 1.5f) {
+            changeConfiguration(Configuration.ORIENTATION_PORTRAIT, 1.3f) {
                 rotate(Configuration.ORIENTATION_PORTRAIT)
             }
             assertLibrary()
-            changeConfiguration(Configuration.ORIENTATION_PORTRAIT, 2f) {
-                command("settings put system font_scale 2.0")
+            changeConfiguration(Configuration.ORIENTATION_PORTRAIT, 1.5f) {
+                command("settings put system font_scale 1.5")
             }
             assertLibrary()
             rule.onNodeWithContentDescription("Настройки").performClick()

@@ -121,6 +121,6 @@ fun CatalogLightPreview() { JournalTheme(ThemeMode.LIGHT) { Surface { ComponentC
 @Preview(name = "UI-01 Dark", locale = "ru", widthDp = 393, heightDp = 852, showBackground = true)
 @Composable
 fun CatalogDarkPreview() { JournalTheme(ThemeMode.DARK) { Surface { ComponentCatalog() } } }
-@Preview(name = "UI-01 Large text", locale = "ru", widthDp = 393, heightDp = 852, fontScale = 2f)
+@Preview(name = "UI-01 Large text", locale = "ru", widthDp = 393, heightDp = 852, fontScale = 1.5f)
 @Composable
 fun CatalogLargePreview() { JournalTheme { Surface { ComponentCatalog() } } }

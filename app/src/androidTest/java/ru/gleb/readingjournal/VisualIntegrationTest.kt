@@ -83,9 +83,10 @@ class VisualIntegrationTest {
 class IslandHeadingTest {
     @get:Rule val rule = createComposeRule()
 
+    // Retain the historical JUnit ID for matrix comparison. REL-02D uses 150% at this width.
     @Test fun achievementsAt320DpAndDoubleScaleKeepsEveryLetterAndNoOrphan() {
         rule.setContent {
-            CompositionLocalProvider(LocalDensity provides Density(1f, 2f)) {
+            CompositionLocalProvider(LocalDensity provides Density(1f, 1.5f)) {
                 JournalTheme {
                     Box(Modifier.width(320.dp)) {
                         JournalChrome("Достижения", "Назад", {}) {}

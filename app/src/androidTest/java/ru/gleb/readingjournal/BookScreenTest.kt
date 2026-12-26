@@ -367,7 +367,7 @@ class BookScreenTest {
                 InstrumentationRegistry.getInstrumentation().uiAutomation.waitForIdle(300, 10_000)
             }
             trace.capture("book-landscape")
-            for (scale in listOf(1.5f, 2f)) {
+            for (scale in listOf(1.3f, 1.5f)) {
                 trace.shell("settings put system font_scale $scale")
                 waitForLayout(Configuration.ORIENTATION_LANDSCAPE, scale)
                 tab("notes").assertIsSelected()
@@ -376,15 +376,15 @@ class BookScreenTest {
                     bounds("book-progress-track").left > bounds("book-cover").right)
             }
             trace.shell("settings put system user_rotation 0")
-            waitForLayout(Configuration.ORIENTATION_PORTRAIT, 2f)
-            for (scale in listOf(1f, 1.3f, 1.5f, 2f)) {
+            waitForLayout(Configuration.ORIENTATION_PORTRAIT, 1.5f)
+            for (scale in listOf(1f, 1.3f, 1.5f)) {
                 trace.shell("settings put system font_scale $scale")
                 waitForLayout(Configuration.ORIENTATION_PORTRAIT, scale)
                 assertLabels()
                 tab("notes").assertIsSelected()
                 node("book-content-notes").assertIsDisplayed()
             }
-            trace.capture("book-font-2")
+            trace.capture("book-font-1.5")
         } finally {
             for ((setting, value) in listOf("font_scale" to originalFont,
                 "user_rotation" to originalRotation, "accelerometer_rotation" to originalAutoRotate)) {

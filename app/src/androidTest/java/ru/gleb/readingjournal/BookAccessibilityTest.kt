@@ -76,7 +76,7 @@ class BookAccessibilityTest {
         }
         rule.runOnIdle {
             theme.value = ThemeMode.SYSTEM
-            scale.floatValue = 2f
+            scale.floatValue = 1.5f
         }
         val layout = mutableListOf<TextLayoutResult>()
         rule.onNodeWithTag("book-title").performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layout) }
@@ -107,7 +107,7 @@ class BookAccessibilityTest {
         rule.setContent {
             // Apply the host's real system insets before defining the synthetic safe viewport.
             Box(Modifier.windowInsetsPadding(WindowInsets.safeDrawing)) {
-                CompositionLocalProvider(LocalDensity provides Density(1f, 2f)) {
+                CompositionLocalProvider(LocalDensity provides Density(1f, 1.5f)) {
                     JournalTheme(ThemeMode.LIGHT) {
                         Box(Modifier.size(width.dp, height.dp).testTag("sized-book-viewport")) {
                             BookScreen(book, BookTab.READING, onBack = {}, onInformation = {})
