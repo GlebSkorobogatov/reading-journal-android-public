@@ -1,0 +1,246 @@
+name: REL-02G - seven Android 14 diagnostics
+on:
+  push:
+    branches: [codex/rel-02g-api34]
+permissions:
+  contents: read
+jobs:
+  api34-seven:
+    if: >-
+      github.repository == 'GlebSkorobogatov/reading-journal-android-public' &&
+      github.event_name == 'push' && github.ref == 'refs/heads/codex/rel-02g-api34' &&
+      github.event.created && github.run_attempt == '1' && !github.event.repository.private &&
+      github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      BASE_SHA: 28ac098b8dec491fd5ce48fd55efd2bc6f341529
+      APPROVED_SHA: 6e550f6d5ff2412500e6c009d09b50f6e4c7487b
+      CANDIDATE_SHA: 3798840f6ec037b7b472670a91e3592ba6088af2
+      CANDIDATE_TREE: 7c30fa26ef5e408e9b0b5a483c5e585cbbfa03c3
+      SELECTED: |
+        ru.gleb.readingjournal.AccessibilityMatrixTest#themesAtAllRequiredFontScales
+        ru.gleb.readingjournal.BookAccessibilityTest#narrowPortraitHeaderScrollsToBookDetailsWithLargeTextAndFixedTabs
+        ru.gleb.readingjournal.BookFormsLayoutTest#rotatedDarkFormKeepsLongMetadataAndUsesAnAccessibleMenuNearWindowEdge
+        ru.gleb.readingjournal.FloatingChromeTest#bothThemesOrientationsAndLargeTextKeepTheIslandsReadable
+        ru.gleb.readingjournal.IslandHeadingTest#achievementsAt320DpAndDoubleScaleKeepsEveryLetterAndNoOrphan
+        ru.gleb.readingjournal.LifecycleLayoutTest#landscapeLargeTextAndBackgroundPreserveContext
+        ru.gleb.readingjournal.LifecycleLayoutTest#orientationThenFontScaleThenTheReverseKeepsTheSelectedTab
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 4
+          persist-credentials: false
+      - name: Verify the diagnostic revision
+        shell: bash
+        run: |
+          mkdir -p api34-evidence
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^)" = "$CANDIDATE_SHA"
+          test "$(git rev-parse HEAD^^)" = "$APPROVED_SHA"
+          test "$(git rev-parse HEAD^^^)" = "$BASE_SHA"
+          test "$(git diff --name-only "$CANDIDATE_SHA" HEAD)" = ".github/workflows/android-rel-02g-api34.yml"
+          git diff --check "$BASE_SHA" HEAD
+          git switch --detach "$CANDIDATE_SHA"
+          test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$CANDIDATE_TREE"
+          git diff --exit-code "$BASE_SHA" HEAD -- app/src/main .github
+          test "$(git diff --name-only "$APPROVED_SHA" HEAD)" = "app/src/androidTest/java/ru/gleb/readingjournal/BookFormsLayoutTest.kt"
+          git diff --binary --full-index "$BASE_SHA" "$APPROVED_SHA" | sha256sum | tee api34-evidence/patch.sha256
+          git diff --binary --full-index "$APPROVED_SHA" HEAD | sha256sum | tee api34-evidence/trace.sha256
+          grep -q '^0aac7e6edebb06e5757a4c5222384f103dc818562d831c89acc11b98cbad65ae ' api34-evidence/patch.sha256
+          grep -q '^5be89f9df49343b62c721b90d3318644551270e7cf439d0b53feeaa94b7626a5 ' api34-evidence/trace.sha256
+          printf '%s\n' "$GITHUB_SHA" "$CANDIDATE_SHA" "$CANDIDATE_TREE" "$APPROVED_SHA" "$BASE_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" | tee api34-evidence/revisions.txt
+          printf '%s\n' "$SELECTED" | sed '/^$/d' > api34-evidence/selected.txt
+          test "$(sort -u api34-evidence/selected.txt | wc -l)" = 7
+          echo '4462ccd45885cc308d43d2a3891ac7cb33fa9b1c70a0a59137796d1dabb638bc  api34-evidence/selected.txt' | sha256sum --check
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: '17.0.21+9'
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
+        with:
+          cache-read-only: true
+      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
+        with:
+          cmdline-tools-version: '16111833'
+          packages: ''
+      - run: android --no-metrics --sdk="$ANDROID_HOME" sdk install platform-tools platforms/android-37.1 build-tools/36.0.0
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --settle --name-match=kvm
+          test -r /dev/kvm && test -w /dev/kvm
+      - name: Prepare isolated Android run and log capture
+        shell: bash
+        run: |
+          ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest --console=plain
+          sha256sum app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk | tee api34-evidence/apks.sha256
+          cat > "$RUNNER_TEMP/rel02g-run.sh" <<'SH'
+          set -euo pipefail
+          out=api34-evidence
+          adb devices -l | tee "$out/devices.txt"
+          test "$(adb devices | awk 'NR > 1 && NF {print $1,$2}')" = "$(adb get-serialno) device"
+          [[ "$(adb get-serialno)" == emulator-* ]]
+          test "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" = 34
+          test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1
+          adb shell pm list packages ru.gleb.readingjournal > "$out/initial-packages.txt"
+          if grep -q '^package:' "$out/initial-packages.txt"; then exit 1; fi
+          adb shell getprop ro.build.fingerprint | tee "$out/fingerprint.txt"
+          save_config() {
+            {
+              for key in 'system font_scale' 'global animator_duration_scale' 'system user_rotation' 'system accelerometer_rotation'; do
+                printf '%s=' "$key"
+                timeout 12 adb shell settings get $key
+              done
+              timeout 12 adb shell cmd uimode night
+              timeout 12 adb shell wm size
+              timeout 12 adb shell wm density
+              timeout 12 adb shell dumpsys input | sed -n '/SurfaceOrientation:/p'
+            } | tr -d '\r' | tee "$out/$1.txt"
+            timeout 12 adb shell dumpsys window displays > "$out/window-$1.txt"
+          }
+          save_config before
+          selected=$(paste -sd, "$out/selected.txt")
+          test -n "$selected"
+          adb logcat -T 1 -v threadtime -s TestRunner:I UI03Test:I LifecycleMonitor:D IdlingRegistry:D '*:S' > "$out/runner.log" 2>&1 &
+          monitor=$!
+          trap 'kill "$monitor" 2>/dev/null || true' EXIT
+          status=0
+          python3 .github/scripts/run_android_instrumentation.py \
+            ./gradlew :app:connectedDebugAndroidTest --console=plain \
+            -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true \
+            "-Pandroid.testInstrumentationRunnerArguments.class=$selected" || status=$?
+          echo "Instrumentation exit code $status" | tee "$out/exit.txt"
+          if [ "$status" -ne 0 ]; then
+            timeout 12 adb logcat -d -t 3500 -v threadtime > "$out/failure.log" || true
+            timeout 12 adb shell dumpsys activity activities > "$out/activity.txt" || true
+            timeout 12 adb exec-out run-as ru.gleb.readingjournal tar -C files -cf - screenshots/ui03 > "$out/trace.tar" || true
+          fi
+          save_config after
+          diff -u "$out/before.txt" "$out/after.txt" > "$out/settings.diff" || status=1
+          grep -E 'TestRunner: (started|finished|failed):|REL02G_BEFORE|REL02G_AFTER| STALL |island-heading.*semantics=' "$out/runner.log" || true
+          cat "$out/settings.diff"
+          exit "$status"
+          SH
+          bash -n "$RUNNER_TEMP/rel02g-run.sh"
+      - name: Run seven REL-02G methods in a single instrumentation on API 34
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
+        with:
+          emulator-build: '16863232'
+          api-level: 34
+          arch: x86_64
+          target: default
+          profile: pixel_2
+          disable-linux-hw-accel: false
+          disable-animations: false
+          emulator-options: -accel on -no-window -gpu swiftshader -noaudio -no-boot-anim -camera-back none -no-metrics -wipe-data -no-snapshot
+          script: bash "$RUNNER_TEMP/rel02g-run.sh"
+      - name: Check exact JUnit results, test order, single PID, layout and teardown
+        if: always()
+        shell: bash
+        run: |
+          PYTHONPATH=.github/scripts python3 - <<'PY' 2>&1 | tee api34-evidence/validation.txt
+          import os, re, sys, struct
+          from pathlib import Path
+          from verify_test_results import verify
+
+          out = Path('api34-evidence')
+          expected = (out / 'selected.txt').read_text().splitlines()
+          result_dir = Path('app/build/outputs/androidTest-results/connected/debug')
+          log = (out / 'runner.log').read_text(errors='replace')
+          pattern = r'(\d+)\s+\d+\s+I\s+TestRunner\s*:\s+(started|finished):\s+(\w+)\(([\w.]+)\)'
+          events = [(pid, action, cls + '#' + test) for pid, action, test, cls in re.findall(pattern, log)]
+          for event in events:
+              print(*event)
+          start = [name for pid, action, name in events if action == 'started']
+          errors = []
+          def require(condition, reason):
+              if not condition:
+                  errors.append(reason)
+          require(len(expected) == len(set(expected)) == 7, 'Invalid filter')
+          require(len(start) == 7 and set(start) == set(expected), 'Unexpected or missing TestRunner starts')
+          require(len({pid for pid, _, _ in events}) == 1, 'No single PID')
+          require(not re.search(r'TestRunner\s*:\s+failed:', log), 'TestRunner failure')
+          require([(a, n) for _, a, n in events] == [(a, n) for n in start for a in ('started', 'finished')],
+                  'Incomplete or unordered TestRunner events')
+          try:
+              actual = verify(result_dir, 7, exact=True)
+              require(actual == {tuple(item.split('#')) for item in expected}, 'JUnit ID mismatch')
+          except Exception as failure:
+              errors.append('JUnit verification: ' + str(failure))
+          for name in expected:
+              path = 'logcat-' + name.replace('#', '-') + '.txt'
+              files = list(result_dir.rglob(path))
+              require(len(files) == 1 and files[0].stat().st_size > 0, 'Missing or duplicate ' + path)
+          before = (out / 'before.txt').read_text()
+          after = (out / 'after.txt').read_text()
+          print('Before', before, 'After', after, sep='\n')
+          require(before == after and 'system font_scale=' in before, 'Device settings changed or absent')
+          screens = Path('app/build/emulator-screenshots/screenshots')
+          sha = os.environ['CANDIDATE_SHA']
+          forms = (screens / 'ui05' / sha / 'ui05-dark.txt').read_text()
+          records = re.findall(r'REL02G_(BEFORE|AFTER) raw=(\S+) effective=(\S+) orientation=(\S+) requested=(\S+) pid=(\d+)', forms)
+          print('BookForms(raw, effective, orientation, requested, pid)', records)
+          require([r[0] for r in records] == ['BEFORE', 'AFTER'], 'BookForms settings snapshots incomplete')
+          if len(records) == 2:
+              require(records[0][1:] == records[1][1:], 'BookForms changed settings')
+              require('system font_scale=' + records[0][1] in before.splitlines(), 'Scale changed before BookForms')
+              require({r[-1] for r in records} == {pid for pid, _, _ in events}, 'BookForms PID mismatch')
+          heading = screens / 'ui03' / sha
+          trace = (heading / 'island-heading.txt').read_text()
+          print(trace)
+          for key in ('didOverflowWidth=', 'didOverflowHeight=', 'hasVisualOverflow='):
+              require(trace.count(key) >= 2, 'Missing layout flag ' + key)
+          for key in ('constraints=', 'semantics=', 'measured=', 'density=1.0 fontScale=1.5'):
+              require(key in trace, 'Missing layout diagnostics ' + key)
+          data = (heading / 'island-heading-320-font1.5.png').read_bytes()
+          require(data[:8] == bytes.fromhex('89504e470d0a1a0a') and len(data) > 1024 and
+                  min(struct.unpack('>II', data[16:24])) > 0, 'Invalid heading image')
+          if errors:
+              sys.exit('\n'.join(errors))
+          print('REL-02G verified seven unique passes, single PID, matching settings and heading records.')
+          PY
+      - name: Record primary emulator observations in the log
+        if: always()
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          # Keep a small, lossless duplicate of the emulator's primary observations in the job log.
+          import base64, hashlib, io, zipfile
+          from pathlib import Path
+          out = Path('api34-evidence')
+          screens = Path('app/build/emulator-screenshots')
+          junit = Path('app/build/outputs/androidTest-results/connected/debug')
+          buf = io.BytesIO()
+          with zipfile.ZipFile(buf, 'w', compression=zipfile.ZIP_DEFLATED) as z:
+              for folder, patterns in [(out, ['selected.txt', 'revisions.txt', 'before.txt', 'after.txt',
+                                              'validation.txt', 'fingerprint.txt', 'devices.txt', 'patch.sha256',
+                                              'trace.sha256', 'apks.sha256', 'runner.log', 'exit.txt']),
+                                       (screens, ['*.txt', 'island-heading-320-font1.5.png']),
+                                       (junit, ['TEST-*.xml', 'logcat-*txt'])]:
+                  for pattern in patterns:
+                      for path in sorted(folder.rglob(pattern)):
+                          if path.is_file():
+                              z.write(path)
+          payload = buf.getvalue()
+          print('REL02G_ZIP', len(payload), hashlib.sha256(payload).hexdigest())
+          for offset in range(0, len(payload), 2400):
+              print('REL02G_OBS', offset, base64.b64encode(payload[offset:offset+2400]).decode())
+          PY
+      - name: Upload diagnostic evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: rel-02g-api34-${{ github.sha }}-attempt-${{ github.run_attempt }}
+          path: |
+            api34-evidence/
+            app/build/outputs/androidTest-results/connected/debug/**/TEST-*.xml
+            app/build/outputs/androidTest-results/connected/debug/**/logcat-*.txt
+            app/build/emulator-screenshots/
+            app/build/android-diagnostics/
+            app/build/connected-debug.log
+          retention-days: 7
+          if-no-files-found: error
