@@ -12,6 +12,7 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -86,27 +87,85 @@ class IslandHeadingTest {
     // Retain the historical JUnit ID for matrix comparison. REL-02D uses 150% at this width.
     @Test fun achievementsAt320DpAndDoubleScaleKeepsEveryLetterAndNoOrphan() {
         rule.setContent {
-            CompositionLocalProvider(LocalDensity provides Density(1f, 1.5f)) {
-                JournalTheme {
-                    Box(Modifier.width(320.dp)) {
-                        JournalChrome("Достижения", "Назад", {}) {}
+            // Let the child choose 320 dp even when the host requires a full-width root.
+            Box {
+                CompositionLocalProvider(LocalDensity provides Density(1f, 1.5f)) {
+                    JournalTheme {
+                        Box(Modifier.width(320.dp)) {
+                            JournalChrome("Достижения", "Назад", {}) {}
+                        }
                     }
                 }
             }
         }
         val layouts = mutableListOf<TextLayoutResult>()
-        rule.onNodeWithText("Достижения").assertIsDisplayed()
-            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { assertTrue(it(layouts)) }
-        val layout = layouts.single()
-        assertEquals(JournalType.section.fontSize, layout.layoutInput.style.fontSize)
-        assertFalse(layout.hasVisualOverflow)
-        assertEquals("Достижения".length, layout.getLineEnd(layout.lineCount - 1))
-        for (line in 0 until layout.lineCount) {
-            assertFalse(layout.isLineEllipsized(line))
-            assertTrue(layout.getLineEnd(line) - layout.getLineStart(line) > 1)
-        }
+        val heading = rule.onNodeWithText("Достижения").assertIsDisplayed()
+        heading.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { assertTrue(it(layouts)) }
+        val reported = layouts.single()
+        val input = reported.layoutInput
+        // AndroidX b/586010498: simple Text semantics can pair the available paragraph
+        // width with a narrower measured node. Reapply the original layout inputs.
+        val layout = TextMeasurer(input.fontFamilyResolver, input.defaultLocaleList,
+            input.density, input.layoutDirection).measure(
+            text = input.text, style = input.style, overflow = input.overflow,
+            softWrap = input.softWrap, maxLines = input.maxLines, placeholders = input.placeholders,
+            constraints = input.constraints,
+        )
+        val root = rule.onNodeWithTag("chrome-root").fetchSemanticsNode().size
+        val text = heading.fetchSemanticsNode()
         val title = rule.onNodeWithTag("chrome-title").fetchSemanticsNode().boundsInRoot
         val back = rule.onNodeWithTag("chrome-action").fetchSemanticsNode().boundsInRoot
-        assertTrue(title.right < back.left)
+        val bounds = text.boundsInRoot
+        val details = "hostDensity=${rule.density.density} hostFontScale=${rule.density.fontScale} " +
+            "root=$root node=${text.size} text=$bounds title=$title action=$back " +
+            "density=${input.density.density} fontScale=${input.density.fontScale} " +
+            "constraints=${input.constraints} semantics=${reported.describe()} measured=${layout.describe()}"
+        LibraryTestTrace("island-heading").use { trace ->
+            trace.note(details)
+            // Capture this same frame even on failure, keeping the assertion as the primary error.
+            withRestoration({ trace.capture("island-heading-320-font1.5") }) {
+                assertEquals(details, 320, root.width)
+                assertEquals(details, 1f, input.density.density, 0f)
+                assertEquals(details, 1.5f, input.density.fontScale, 0f)
+                assertEquals(details, JournalType.section.fontSize, input.style.fontSize)
+                assertEquals(details, "Достижения", input.text.text)
+                assertEquals(details, text.size, reported.size)
+                assertEquals(details, reported.size, layout.size)
+                assertFalse(details, reported.didOverflowHeight)
+                if (reported.didOverflowWidth) {
+                    // Only the known one-line, unused-space mismatch is admissible.
+                    assertEquals(details, 1, reported.lineCount)
+                    assertEquals(details, input.constraints.maxWidth.toFloat(), reported.multiParagraph.width, 0f)
+                    assertTrue(details, reported.multiParagraph.maxIntrinsicWidth <= text.size.width)
+                }
+                assertFalse(details, layout.hasVisualOverflow)
+                assertTrue(details, layout.lineCount > 0)
+                assertEquals(details, reported.lineCount, layout.lineCount)
+                assertEquals(details, "Достижения".length, layout.getLineEnd(layout.lineCount - 1))
+                for (line in 0 until layout.lineCount) {
+                    assertEquals(details, reported.getLineStart(line), layout.getLineStart(line))
+                    assertEquals(details, reported.getLineEnd(line), layout.getLineEnd(line))
+                    assertTrue(details, layout.getLineEnd(line) - layout.getLineStart(line) > 1)
+                    for (result in listOf(reported, layout)) {
+                        assertFalse(details, result.isLineEllipsized(line))
+                        assertTrue(details, result.getLineLeft(line) >= 0f && result.getLineRight(line) <= text.size.width)
+                    }
+                }
+                assertTrue(details, bounds.width == text.size.width.toFloat() && bounds.height == text.size.height.toFloat())
+                assertTrue(details, title.left <= bounds.left && title.right >= bounds.right &&
+                    title.top <= bounds.top && title.bottom >= bounds.bottom)
+                assertTrue(details, title.right < back.left)
+            }
+        }
+    }
+
+    private fun TextLayoutResult.describe(): String {
+        val lines = (0 until lineCount).joinToString { line ->
+            "${getLineStart(line)}..${getLineEnd(line)} x=${getLineLeft(line)}..${getLineRight(line)} " +
+                "y=${getLineTop(line)}..${getLineBottom(line)} ellipsis=${isLineEllipsized(line)}"
+        }
+        return "size=$size paragraph=${multiParagraph.width}x${multiParagraph.height} " +
+            "intrinsic=${multiParagraph.maxIntrinsicWidth} lines=$lineCount [$lines] " +
+            "didOverflowWidth=$didOverflowWidth didOverflowHeight=$didOverflowHeight hasVisualOverflow=$hasVisualOverflow"
     }
 }

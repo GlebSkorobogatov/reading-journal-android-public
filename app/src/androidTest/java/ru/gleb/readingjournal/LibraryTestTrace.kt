@@ -9,6 +9,7 @@ import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.util.Log
 import android.view.Choreographer
+import androidx.compose.ui.test.junit4.AndroidComposeTestRule
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
@@ -24,6 +25,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
+import kotlin.math.abs
 
 /** Leaves markers even if the test thread stops returning from Compose or UiAutomation. */
 internal class LibraryTestTrace(private val scenario: String, stage: String = "ui03") : Closeable {
@@ -203,6 +205,44 @@ internal fun LibraryTestTrace.awaitWindow(
     }
     step("Compose idle $description") { rule.waitForIdle() }
     return activity
+}
+
+/** Restore both the effective scale and the original setting, including an absent key. */
+internal fun LibraryTestTrace.withFixtureDisplay(rule: AndroidComposeTestRule<*, FixtureActivity>, test: (Float) -> Unit) {
+    val host = awaitWindow(rule, "initial display")
+    val original = rule.runOnUiThread { Configuration(host.resources.configuration) }
+    val requested = rule.runOnUiThread { host.requestedOrientation }
+    val setting = shell("settings get system font_scale").trim()
+    val scale = if (setting == "null") original.fontScale.toString() else setting
+    var replaced: FixtureActivity? = null
+    withRestoration(
+        {
+            replaced = rule.runOnUiThread {
+                rule.activity.takeIf { abs(it.resources.configuration.fontScale - original.fontScale) >= .01f }
+            }
+        },
+        { shell("settings put system font_scale $scale") },
+        { awaitWindow(rule, "original font", replaced) { abs(it.fontScale - original.fontScale) < .01f } },
+        {
+            replaced = rule.runOnUiThread {
+                val current = rule.activity
+                val previous = current.takeIf { it.resources.configuration.orientation != original.orientation }
+                current.requestedOrientation = requested
+                previous
+            }
+        },
+        {
+            awaitWindow(rule, "original orientation and font", replaced) {
+                it.orientation == original.orientation && abs(it.fontScale - original.fontScale) < .01f
+            }
+        },
+        // Deleting while the active scale is still changing can persist Android's default.
+        { if (setting == "null") shell("settings delete system font_scale") },
+        {
+            val restored = shell("settings get system font_scale").trim()
+            check(restored == setting) { "font_scale: expected $setting, found $restored" }
+        },
+    ) { test(original.fontScale) }
 }
 
 // Attempt every restoration even on failure. Keep the original assertion as the primary error.
