@@ -202,6 +202,8 @@ class BookFormsLayoutTest {
             val original = Configuration(rule.activity.resources.configuration)
             val requested = rule.activity.requestedOrientation
             val scaleSetting = trace.shell("settings get system font_scale").trim()
+            trace.note("REL02G_BEFORE raw=$scaleSetting effective=${original.fontScale} " +
+                "orientation=${original.orientation} requested=$requested pid=${android.os.Process.myPid()}")
             try {
                 block(trace)
             } finally {
@@ -209,6 +211,11 @@ class BookFormsLayoutTest {
                 else trace.shell("settings put system font_scale $scaleSetting")
                 rule.runOnUiThread { rule.activity.requestedOrientation = requested }
                 awaitDisplay(original.orientation, original.fontScale)
+                val restoredSetting = trace.shell("settings get system font_scale").trim()
+                val restored = Configuration(rule.activity.resources.configuration)
+                trace.note("REL02G_AFTER raw=$restoredSetting effective=${restored.fontScale} " +
+                    "orientation=${restored.orientation} requested=${rule.activity.requestedOrientation} " +
+                    "pid=${android.os.Process.myPid()}")
             }
         }
     }
