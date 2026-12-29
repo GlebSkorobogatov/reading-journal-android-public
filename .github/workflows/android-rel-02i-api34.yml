@@ -1,0 +1,253 @@
+name: REL-02I - three Android 14 diagnostics
+on:
+  push:
+    branches: [codex/rel-02i-api34]
+permissions:
+  contents: read
+jobs:
+  api34-three:
+    if: >-
+      github.repository == 'GlebSkorobogatov/reading-journal-android-public' &&
+      github.event_name == 'push' && github.ref == 'refs/heads/codex/rel-02i-api34' &&
+      github.event.created && github.run_attempt == '1' && !github.event.repository.private &&
+      github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      BASE_SHA: 28ac098b8dec491fd5ce48fd55efd2bc6f341529
+      APPROVED_SHA: 6e550f6d5ff2412500e6c009d09b50f6e4c7487b
+      PREVIOUS_SHA: 3798840f6ec037b7b472670a91e3592ba6088af2
+      CANDIDATE_SHA: f319d931bee67a03c1956cb70e639d6d53424f74
+      CANDIDATE_TREE: 74a4beabfc46811c1d2158fa17d880165e1c555a
+      SELECTED: |
+        ru.gleb.readingjournal.AccessibilityMatrixTest#themesAtAllRequiredFontScales
+        ru.gleb.readingjournal.BookAccessibilityTest#narrowPortraitHeaderScrollsToBookDetailsWithLargeTextAndFixedTabs
+        ru.gleb.readingjournal.BookFormsLayoutTest#rotatedDarkFormKeepsLongMetadataAndUsesAnAccessibleMenuNearWindowEdge
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 5
+          persist-credentials: false
+      - name: Verify the diagnostic revision
+        shell: bash
+        run: |
+          mkdir -p api34-evidence
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^)" = "$CANDIDATE_SHA"
+          test "$(git rev-parse HEAD^^)" = "$PREVIOUS_SHA"
+          test "$(git rev-parse HEAD^^^)" = "$APPROVED_SHA"
+          test "$(git rev-parse HEAD^^^^)" = "$BASE_SHA"
+          test "$(git diff --name-only "$CANDIDATE_SHA" HEAD)" = ".github/workflows/android-rel-02i-api34.yml"
+          git diff --check "$BASE_SHA" HEAD
+          git switch --detach "$CANDIDATE_SHA"
+          test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$CANDIDATE_TREE"
+          git diff --exit-code "$BASE_SHA" HEAD -- app/src/main .github
+          test "$(git diff --name-only "$APPROVED_SHA" HEAD)" = "app/src/androidTest/java/ru/gleb/readingjournal/BookFormsLayoutTest.kt"
+          git diff --binary --full-index "$BASE_SHA" "$APPROVED_SHA" | sha256sum | tee api34-evidence/patch.sha256
+          git diff --binary --full-index "$APPROVED_SHA" "$PREVIOUS_SHA" | sha256sum | tee api34-evidence/trace.sha256
+          grep -q '^0aac7e6edebb06e5757a4c5222384f103dc818562d831c89acc11b98cbad65ae ' api34-evidence/patch.sha256
+          grep -q '^5be89f9df49343b62c721b90d3318644551270e7cf439d0b53feeaa94b7626a5 ' api34-evidence/trace.sha256
+          git diff --binary --full-index "$PREVIOUS_SHA" HEAD | sha256sum | tee api34-evidence/recreation.sha256
+          grep -q '^72d1e5d049cdef1c00c96375536511eb2e693a2b1478bb02ffe640753437f32d ' api34-evidence/recreation.sha256
+          printf '%s\n' "$GITHUB_SHA" "$CANDIDATE_SHA" "$CANDIDATE_TREE" "$PREVIOUS_SHA" "$APPROVED_SHA" "$BASE_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" | tee api34-evidence/revisions.txt
+          printf '%s\n' "$SELECTED" | sed '/^$/d' > api34-evidence/selected.txt
+          test "$(sort -u api34-evidence/selected.txt | wc -l)" = 3
+          echo '7f12e3c4d049603e5861e5d1cd0ff374364ab751c056dd4fdd5b89f4f58865a0  api34-evidence/selected.txt' | sha256sum --check
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: '17.0.21+9'
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
+        with:
+          cache-read-only: true
+      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
+        with:
+          cmdline-tools-version: '16111833'
+          packages: ''
+      - run: android --no-metrics --sdk="$ANDROID_HOME" sdk install platform-tools platforms/android-37.1 build-tools/36.0.0
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --settle --name-match=kvm
+          test -r /dev/kvm && test -w /dev/kvm
+      - name: Prepare isolated Android run and log capture
+        shell: bash
+        run: |
+          ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest --console=plain
+          sha256sum app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk | tee api34-evidence/apks.sha256
+          cat > "$RUNNER_TEMP/rel02i-run.sh" <<'SH'
+          set -euo pipefail
+          out=api34-evidence
+          adb devices -l | tee "$out/devices.txt"
+          test "$(adb devices | awk 'NR > 1 && NF {print $1,$2}')" = "$(adb get-serialno) device"
+          [[ "$(adb get-serialno)" == emulator-* ]]
+          test "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" = 34
+          test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1
+          adb shell pm list packages ru.gleb.readingjournal > "$out/initial-packages.txt"
+          if grep -q '^package:' "$out/initial-packages.txt"; then exit 1; fi
+          adb shell getprop ro.build.fingerprint | tee "$out/fingerprint.txt"
+          save_config() {
+            {
+              for key in 'system font_scale' 'global animator_duration_scale' 'system user_rotation' 'system accelerometer_rotation'; do
+                printf '%s=' "$key"
+                timeout 12 adb shell settings get $key
+              done
+              timeout 12 adb shell cmd uimode night
+              timeout 12 adb shell wm size
+              timeout 12 adb shell wm density
+              timeout 12 adb shell dumpsys input | sed -n '/SurfaceOrientation:/p'
+            } | tr -d '\r' | tee "$out/$1.txt"
+            timeout 12 adb shell dumpsys window displays > "$out/window-$1.txt"
+          }
+          save_config before
+          selected=$(paste -sd, "$out/selected.txt")
+          test -n "$selected"
+          adb logcat -T 1 -v threadtime -s TestRunner:I UI03Test:I LifecycleMonitor:D IdlingRegistry:D '*:S' > "$out/runner.log" 2>&1 &
+          monitor=$!
+          trap 'kill "$monitor" 2>/dev/null || true' EXIT
+          status=0
+          python3 .github/scripts/run_android_instrumentation.py \
+            ./gradlew :app:connectedDebugAndroidTest --console=plain \
+            -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true \
+            "-Pandroid.testInstrumentationRunnerArguments.class=$selected" || status=$?
+          echo "Instrumentation exit code $status" | tee "$out/exit.txt"
+          if [ "$status" -ne 0 ]; then
+            timeout 12 adb logcat -d -t 3500 -v threadtime > "$out/failure.log" || true
+            timeout 12 adb shell dumpsys activity activities > "$out/activity.txt" || true
+            timeout 12 adb exec-out run-as ru.gleb.readingjournal tar -C files -cf - screenshots/ui05 > "$out/trace.tar" || true
+          fi
+          save_config after
+          diff -u "$out/before.txt" "$out/after.txt" > "$out/settings.diff" || status=1
+          grep -E 'TestRunner: (started|finished|failed):|REL02G_BEFORE|REL02G_AFTER| STALL |REL02H ' "$out/runner.log" || true
+          cat "$out/settings.diff"
+          exit "$status"
+          SH
+          bash -n "$RUNNER_TEMP/rel02i-run.sh"
+      - name: Run three REL-02I methods in a single instrumentation on API 34
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
+        with:
+          emulator-build: '16863232'
+          api-level: 34
+          arch: x86_64
+          target: default
+          profile: pixel_2
+          disable-linux-hw-accel: false
+          disable-animations: false
+          emulator-options: -accel on -no-window -gpu swiftshader -noaudio -no-boot-anim -camera-back none -no-metrics -wipe-data -no-snapshot
+          script: bash "$RUNNER_TEMP/rel02i-run.sh"
+      - name: Check exact JUnit results, test order, single PID, layout and teardown
+        if: always()
+        shell: bash
+        run: |
+          PYTHONPATH=.github/scripts python3 - <<'PY' 2>&1 | tee api34-evidence/validation.txt
+          import os, re, sys, struct
+          from pathlib import Path
+          from verify_test_results import verify
+
+          out = Path('api34-evidence')
+          expected = (out / 'selected.txt').read_text().splitlines()
+          result_dir = Path('app/build/outputs/androidTest-results/connected/debug')
+          log = (out / 'runner.log').read_text(errors='replace')
+          pattern = r'(\d+)\s+\d+\s+I\s+TestRunner\s*:\s+(started|finished):\s+(\w+)\(([\w.]+)\)'
+          events = [(pid, action, cls + '#' + test) for pid, action, test, cls in re.findall(pattern, log)]
+          for event in events:
+              print(*event)
+          start = [name for pid, action, name in events if action == 'started']
+          errors = []
+          def require(condition, reason):
+              if not condition:
+                  errors.append(reason)
+          require(len(expected) == len(set(expected)) == 3, 'Invalid filter')
+          require(start == expected, 'Unexpected or missing TestRunner starts')
+          require(len({pid for pid, _, _ in events}) == 1, 'No single PID')
+          require(not re.search(r'TestRunner\s*:\s+failed:', log), 'TestRunner failure')
+          require([(a, n) for _, a, n in events] == [(a, n) for n in start for a in ('started', 'finished')],
+                  'Incomplete or unordered TestRunner events')
+          try:
+              actual = verify(result_dir, 3, exact=True)
+              require(actual == {tuple(item.split('#')) for item in expected}, 'JUnit ID mismatch')
+          except Exception as failure:
+              errors.append('JUnit verification: ' + str(failure))
+          for name in expected:
+              path = 'logcat-' + name.replace('#', '-') + '.txt'
+              files = list(result_dir.rglob(path))
+              require(len(files) == 1 and files[0].stat().st_size > 0, 'Missing or duplicate ' + path)
+          before = (out / 'before.txt').read_text()
+          after = (out / 'after.txt').read_text()
+          print('Before', before, 'After', after, sep='\n')
+          require(before == after and 'system font_scale=' in before, 'Device settings changed or absent')
+          screens = Path('app/build/emulator-screenshots/screenshots')
+          sha = os.environ['CANDIDATE_SHA']
+          forms = (screens / 'ui05' / sha / 'ui05-dark.txt').read_text()
+          records = re.findall(r'REL02G_(BEFORE|AFTER) raw=(\S+) effective=(\S+) orientation=(\S+) requested=(\S+) pid=(\d+)', forms)
+          print('BookForms(raw, effective, orientation, requested, pid)', records)
+          require([r[0] for r in records] == ['BEFORE', 'AFTER'], 'BookForms settings snapshots incomplete')
+          if len(records) == 2:
+              require(records[0][1:] == records[1][1:], 'BookForms changed settings')
+              require('system font_scale=' + records[0][1] in before.splitlines(), 'Scale changed before BookForms')
+              require({r[-1] for r in records} == {pid for pid, _, _ in events}, 'BookForms PID mismatch')
+          for line in forms.splitlines():
+              if 'REL02H ' in line or 'END shell settings put system font_scale' in line:
+                  print(line)
+          require('REL02H primary failure:' not in forms, 'Primary recreation failure')
+          for phase in ('before-collapse', 'after-collapse', 'after-expand', 'before-recreate', 'after-recreate'):
+              require('REL02H ' + phase + ' form-extras count=1 ' in forms, 'Missing section observation at ' + phase)
+          for phase in ('before-recreate', 'after-recreate'):
+              for field in ('form-title', 'form-publisher'):
+                  key = 'REL02H ' + phase + ' ' + field + ' count=1 '
+                  require(any(key in row and 'exact=true' in row for row in forms.splitlines()), 'Missing draft match: ' + key)
+          for scale in ('1.3', '1.5'):
+              require('END shell settings put system font_scale ' + scale in forms, 'No scale ' + scale)
+          for label in ('14-dark-large', '15-menu-landscape', '16-information-landscape'):
+              png = screens / 'ui05' / sha / ('ui05-' + label + '.png')
+              data = png.read_bytes() if png.is_file() else b''
+              require(len(data) > 1024 and data[:8] == bytes.fromhex('89504e470d0a1a0a') and
+                      min(struct.unpack('>II', data[16:24])) > 0, 'Invalid screenshot ' + label)
+          if errors:
+              sys.exit('\n'.join(errors))
+          print('REL-02I verified three unique passes, single PID, exact order, restored book metadata and unchanged settings.')
+          PY
+      - name: Record primary emulator observations in the log
+        if: always()
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          # Keep a small, lossless duplicate of the emulator's primary observations in the job log.
+          import base64, hashlib, io, zipfile
+          from pathlib import Path
+          out = Path('api34-evidence')
+          screens = Path('app/build/emulator-screenshots')
+          junit = Path('app/build/outputs/androidTest-results/connected/debug')
+          buf = io.BytesIO()
+          with zipfile.ZipFile(buf, 'w', compression=zipfile.ZIP_DEFLATED) as z:
+              for folder, patterns in [(out, ['selected.txt', 'revisions.txt', 'before.txt', 'after.txt',
+                                              'validation.txt', 'fingerprint.txt', 'devices.txt', 'patch.sha256',
+                                              'trace.sha256', 'recreation.sha256', 'apks.sha256', 'runner.log', 'exit.txt']),
+                                       (screens, ['*.txt', 'ui05-rel02h-recreation-failure.png']),
+                                       (junit, ['TEST-*.xml', 'logcat-*txt'])]:
+                  for pattern in patterns:
+                      for path in sorted(folder.rglob(pattern)):
+                          if path.is_file():
+                              z.write(path)
+          payload = buf.getvalue()
+          print('REL02I_ZIP', len(payload), hashlib.sha256(payload).hexdigest())
+          for offset in range(0, len(payload), 2400):
+              print('REL02I_OBS', offset, base64.b64encode(payload[offset:offset+2400]).decode())
+          PY
+      - name: Upload diagnostic evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: rel-02i-api34-${{ github.sha }}-attempt-${{ github.run_attempt }}
+          path: |
+            api34-evidence/
+            app/build/outputs/androidTest-results/connected/debug/**/TEST-*.xml
+            app/build/outputs/androidTest-results/connected/debug/**/logcat-*.txt
+            app/build/emulator-screenshots/
+            app/build/android-diagnostics/
+            app/build/connected-debug.log
+          retention-days: 3
+          if-no-files-found: error
