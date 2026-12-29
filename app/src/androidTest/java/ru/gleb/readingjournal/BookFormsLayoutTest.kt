@@ -6,6 +6,7 @@ import android.graphics.Rect as AndroidRect
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.text.TextLayoutResult
@@ -66,16 +67,7 @@ class BookFormsLayoutTest {
             tag("form-title").performTextReplacement(title)
             tag("form-extras").assert(hasStateDescription("Развёрнуто"))
             tag("form-publisher").performScrollTo().performTextReplacement(publisher)
-            // Compare scroll positions with the same available height on both sides of recreation.
-            tag("form-extras").performScrollTo().performClick()
-            tag("form-extras").performClick()
-            waitForIme(false)
-            tag("form-save").performScrollTo().assertIsDisplayed()
-            val before = tag("form-save").bounds()
-            rule.activityRule.scenario.recreate()
-            tag("form-publisher").assertTextContains(publisher)
-            waitForIme(false)
-            assertEquals("Restored scroll after recreation", before.top, tag("form-save").bounds().top, 2f)
+            verifyFormRecreation(trace, title, publisher)
             for (scale in listOf(1.3f, 1.5f)) {
                 trace.shell("settings put system font_scale $scale")
                 awaitDisplay(Configuration.ORIENTATION_PORTRAIT, scale)
@@ -123,6 +115,104 @@ class BookFormsLayoutTest {
             tag("reading-feed").performScrollToNode(hasText(title))
             rule.onNodeWithText(title).assertIsDisplayed()
         }
+    }
+
+    private fun verifyFormRecreation(trace: LibraryTestTrace, title: String, publisher: String) {
+        val extras = tag("form-extras")
+        val publisherField = tag("form-publisher")
+        var previous: FixtureActivity? = null
+        try {
+            // Compare scroll positions with the same available height on both sides of recreation.
+            extras.performScrollTo()
+            recordFormState(trace, "before-collapse", title, publisher)
+            extras.performClick()
+            recordFormState(trace, "after-collapse", title, publisher)
+            extras.assert(hasStateDescription("Свёрнуто"))
+            publisherField.assertDoesNotExist()
+            extras.performClick()
+            recordFormState(trace, "after-expand", title, publisher)
+            extras.assert(hasStateDescription("Развёрнуто"))
+            waitForIme(false)
+            tag("form-save").performScrollTo().assertIsDisplayed()
+            val before = tag("form-save").bounds()
+            recordFormState(trace, "before-recreate", title, publisher)
+            assertDraftText("form-title", title)
+            assertDraftText("form-publisher", publisher)
+            previous = rule.activity
+            rule.activityRule.scenario.recreate()
+
+            // Keep the first read and scroll assertion at the original synchronization points.
+            tag("form-publisher").assertTextContains(publisher)
+            waitForIme(false)
+            assertEquals("Restored scroll after recreation", before.top, tag("form-save").bounds().top, 2f)
+            recordFormState(trace, "after-recreate", title, publisher)
+            tag("book-form").assertExists()
+            extras.assert(hasStateDescription("Развёрнуто"))
+            assertDraftText("form-title", title)
+            assertDraftText("form-publisher", publisher)
+        } catch (failure: Throwable) {
+            runCatching {
+                trace.note("REL02H primary failure: $failure")
+                recordFormState(trace, "failure", title, publisher)
+            }.exceptionOrNull()?.let(failure::addSuppressed)
+            if (previous != null) {
+                runCatching {
+                    trace.awaitWindow(rule, "REL02H recreated form", replaced = previous, timeoutMillis = 10_000)
+                    recordFormState(trace, "window-ready-after-failure", title, publisher)
+                    val mergedPublisherCount = rule.onAllNodesWithTag("form-publisher").fetchSemanticsNodes().size
+                    trace.note("REL02H window-ready-after-failure mergedPublisherCount=$mergedPublisherCount")
+                }.exceptionOrNull()?.let(failure::addSuppressed)
+            }
+            runCatching {
+                trace.note("REL02H failure semantics (unmerged)\n" +
+                    rule.onAllNodes(isRoot(), useUnmergedTree = true).printToString())
+            }.exceptionOrNull()?.let(failure::addSuppressed)
+            runCatching { trace.capture("ui05-rel02h-recreation-failure") }
+                .exceptionOrNull()?.let(failure::addSuppressed)
+            throw failure
+        }
+    }
+
+    private fun assertDraftText(id: String, expected: String) {
+        val value = tag(id).fetchSemanticsNode().config.getOrNull(SemanticsProperties.EditableText)?.text
+        assertEquals("Editable text of $id", expected, value)
+    }
+
+    private fun recordFormState(trace: LibraryTestTrace, phase: String, title: String, publisher: String) {
+        val window = rule.runOnUiThread {
+            val host = rule.activity
+            val decor = host.window.decorView
+            val insets = ViewCompat.getRootWindowInsets(decor)
+            val visible = AndroidRect().also { decor.getWindowVisibleDisplayFrame(it) }
+            "$host attached=${decor.isAttachedToWindow} focus=${decor.hasWindowFocus()} " +
+                "laidOut=${decor.isLaidOut} layoutRequested=${decor.isLayoutRequested} visible=$visible " +
+                "ime=${insets?.isVisible(WindowInsetsCompat.Type.ime())}"
+        }
+        trace.note("REL02H $phase $window")
+        val tags = listOf("book-form", "form-extras", "form-title", "form-publisher", "form-save",
+            "info-title", "book-details-atlas", "reading-feed")
+        val nodes = rule.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.TestTag),
+            useUnmergedTree = true).fetchSemanticsNodes()
+        val states = rule.runOnUiThread {
+            tags.map { id ->
+                val matches = nodes.filter { it.config.getOrNull(SemanticsProperties.TestTag) == id }
+                val properties = matches.joinToString { node ->
+                    val scroll = node.config.getOrNull(SemanticsProperties.VerticalScrollAxisRange)
+                    val value = node.config.getOrNull(SemanticsProperties.EditableText)?.text
+                    val expected = when (id) {
+                        "form-title" -> title
+                        "form-publisher" -> publisher
+                        else -> null
+                    }
+                    "bounds=${node.boundsInWindow} size=${node.size} " +
+                        "state=${node.config.getOrNull(SemanticsProperties.StateDescription)} " +
+                        "scroll=${scroll?.value?.invoke()}/${scroll?.maxValue?.invoke()} " +
+                        "valueLength=${value?.length} exact=${expected?.let { value == it }}"
+                }
+                "REL02H $phase $id count=${matches.size} $properties"
+            }
+        }
+        trace.note(states.joinToString("\n"))
     }
 
     @Test fun saveStaysReachableWithTheRealImeAndLargeText() {
