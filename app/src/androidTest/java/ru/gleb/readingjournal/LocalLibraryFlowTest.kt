@@ -138,26 +138,39 @@ class LocalLibraryFlowTest {
     }
 
     @Test fun manualMarkdownFromSettingsAndBeforeDeletionUsesOnlyNewDocuments() {
-        startLocal()
-        add()
-        fill("form-initial", "0")
-        tag("form-save").performScrollTo().performClick()
-        await(hasTestTag("library-search"))
-        rule.onNodeWithText("Тихий меридиан").assertExists()
-        val requests = mutableListOf<Intent>()
-        IntentStubberRegistry.load { intent ->
-            requests.add(intent)
-            if (requests.size == 1) Instrumentation.ActivityResult(Activity.RESULT_CANCELED, null)
-            else Instrumentation.ActivityResult(Activity.RESULT_OK,
-                Intent().setData(Uri.parse("content://synthetic.invalid/not-writable")))
-        }
-        try {
+        val trace = Rel02nLibraryTrace(rule, context)
+        var stubbed = false
+        trace.observe(cleanup = { if (stubbed) IntentStubberRegistry.reset() }) {
+            startLocal()
+            trace.bindDatabase()
+            trace.mark("add including initial=180 and status-READING start")
+            add()
+            trace.sample("before replacement")
+            fill("form-initial", "0")
+            val save = tag("form-save").performScrollTo()
+            trace.sample("before form-save")
+            trace.mark("performClick start")
+            save.performClick()
+            trace.mark("performClick returned (delivery unknown)")
+            await(hasTestTag("library-search"))
+            trace.mark("library-search found")
+            rule.onNodeWithText("Тихий меридиан").assertExists()
+            trace.mark("title found")
+            val requests = mutableListOf<Intent>()
+            IntentStubberRegistry.load { intent ->
+                requests.add(intent)
+                if (requests.size == 1) Instrumentation.ActivityResult(Activity.RESULT_CANCELED, null)
+                else Instrumentation.ActivityResult(Activity.RESULT_OK,
+                    Intent().setData(Uri.parse("content://synthetic.invalid/not-writable")))
+            }
+            stubbed = true
             button("Настройки").performClick()
             rule.onNodeWithText("без обложек и ссылок", substring = true).performScrollTo().assertIsDisplayed()
             rule.onNodeWithText("Импортировать Markdown").assertIsEnabled()
             assertTrue(requests.isEmpty())
             tap("Экспортировать Markdown")
             await(hasText("Экспорт отменён"))
+            trace.mark("export cancelled")
             rule.onNodeWithText("Закрыть").performClick()
             back()
             tag("library-scroll").performScrollToNode(hasText("Тихий меридиан"))
@@ -171,6 +184,7 @@ class LocalLibraryFlowTest {
             assertEquals(1, requests.size)
             tap("Создать резервную копию")
             await(hasText("Копия не подтверждена"))
+            trace.mark("backup unconfirmed")
             rule.onNodeWithText("Закрыть").performClick()
             tap("Отмена")
             tag("info-title").assertTextEquals("Тихий меридиан")
@@ -181,8 +195,7 @@ class LocalLibraryFlowTest {
                 assertEquals("text/markdown", intent.type)
                 checkNotNull(intent.getStringExtra(Intent.EXTRA_TITLE)).also { assertTrue(it.endsWith(".md")) }
             }.distinct().size)
-        } finally {
-            IntentStubberRegistry.reset()
+            trace.mark("all Markdown and backup assertions passed")
         }
     }
 

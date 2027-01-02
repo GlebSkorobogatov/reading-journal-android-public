@@ -38,7 +38,7 @@ class PreviousPagesIntegrationTest {
         assertNull(state().rangeOffer)
     }
 
-    @Test fun previousRangeRequiresExplicitSaveOnTheOfferedEditionAndAnExactDay() {
+    @Test fun previousRangeRequiresExplicitSaveOnTheOfferedEditionAndAnExactDay() = Rel02nPreviousPagesTrace(rule, ::state).record {
         rule.onNodeWithContentDescription("Библиотека").performClick()
         add(ReadingStatus.READING)
         node("record-destination-demo-1-demo-1-1").assertIsDisplayed()
@@ -50,14 +50,18 @@ class PreviousPagesIntegrationTest {
         node("record-destination-demo-2-demo-2-1").assertIsDisplayed()
         set("reading-record-first", "5")
         set("reading-record-last", "12")
+        initialDate()
         set("reading-record-date", "11.2025")
-        click("save-reading-record")
+        node("save-reading-record").performScrollTo().also { beforeSave("partial") }.performClick()
+        clickReturned()
         rule.onNodeWithText("Введите точную дату в формате ДД.ММ.ГГГГ").assertExists()
         assertTrue(state().editions.values.all { it.details.history.isEmpty() })
+        partialChecksPassed()
         rule.activityRule.scenario.recreate()
         node("reading-record-first").assertTextContains("5")
         set("reading-record-date", "15.11.2025")
-        click("save-reading-record")
+        node("save-reading-record").performScrollTo().also { beforeSave("exact") }.performClick()
+        clickReturned()
         node("library-search").assertIsDisplayed()
         val books = state().editions.values.map { it.details }.associateBy { it.id.value }
         assertTrue(books.getValue("demo-1").history.isEmpty())
