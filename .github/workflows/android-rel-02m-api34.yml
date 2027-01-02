@@ -1,0 +1,696 @@
+name: REL-02M - three Android 14 diagnostics
+on:
+  push:
+    branches: [codex/rel-02m-api34]
+permissions:
+  contents: read
+jobs:
+  api34-three:
+    if: >-
+      github.repository == 'GlebSkorobogatov/reading-journal-android-public' &&
+      github.event_name == 'push' && github.ref == 'refs/heads/codex/rel-02m-api34' &&
+      github.event.created && github.run_attempt == '1' && !github.event.repository.private &&
+      github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      BASE_SHA: 28ac098b8dec491fd5ce48fd55efd2bc6f341529
+      APPROVED_SHA: 6e550f6d5ff2412500e6c009d09b50f6e4c7487b
+      PREVIOUS_SHA: 3798840f6ec037b7b472670a91e3592ba6088af2
+      RECREATION_SHA: f319d931bee67a03c1956cb70e639d6d53424f74
+      RECREATION_TREE: 74a4beabfc46811c1d2158fa17d880165e1c555a
+      CLEANUP_SHA: a4327f75f662c3a8b83a12f364d859b251e7aca0
+      CLEANUP_TREE: 32c1e756f38af1e43ed71705b12a843abebc2f25
+      SOURCE_SHA: db7af618487a4a09dfe379718aad6bf39c0f0b05
+      SOURCE_TREE: 353313664625b07c485ebcd7991a31b4849e022d
+      SELECTED: |
+        ru.gleb.readingjournal.AccessibilityMatrixTest#themesAtAllRequiredFontScales
+        ru.gleb.readingjournal.BookAccessibilityTest#narrowPortraitHeaderScrollsToBookDetailsWithLargeTextAndFixedTabs
+        ru.gleb.readingjournal.BookFormsLayoutTest#rotatedDarkFormKeepsLongMetadataAndUsesAnAccessibleMenuNearWindowEdge
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 7
+          persist-credentials: false
+      - name: Verify the diagnostic revision
+        shell: bash
+        run: |
+          mkdir -p api34-evidence
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-list -1 --parents HEAD)" = "$GITHUB_SHA $SOURCE_SHA"
+          test "$(git rev-list -1 --parents "$SOURCE_SHA")" = "$SOURCE_SHA $CLEANUP_SHA"
+          test "$(git rev-list -1 --parents "$CLEANUP_SHA")" = "$CLEANUP_SHA $RECREATION_SHA"
+          test "$(git rev-parse "$CLEANUP_SHA^{tree}")" = "$CLEANUP_TREE"
+          test "$(git rev-list -1 --parents "$RECREATION_SHA")" = "$RECREATION_SHA $PREVIOUS_SHA"
+          test "$(git rev-list -1 --parents "$PREVIOUS_SHA")" = "$PREVIOUS_SHA $APPROVED_SHA"
+          test "$(git rev-list -1 --parents "$APPROVED_SHA")" = "$APPROVED_SHA $BASE_SHA"
+          test "$(git rev-parse "$RECREATION_SHA^{tree}")" = "$RECREATION_TREE"
+          test "$(git diff --name-status "$SOURCE_SHA" HEAD)" = $'A\t.github/workflows/android-rel-02m-api34.yml'
+          git diff --check "$BASE_SHA" HEAD
+          git switch --detach "$SOURCE_SHA"
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$SOURCE_TREE"
+          git diff --exit-code "$BASE_SHA" HEAD -- app/src/main .github
+          test "$(git diff --name-only "$APPROVED_SHA" "$CLEANUP_SHA")" = "app/src/androidTest/java/ru/gleb/readingjournal/BookFormsLayoutTest.kt"
+          git diff --binary --full-index "$BASE_SHA" "$APPROVED_SHA" | sha256sum | tee api34-evidence/patch.sha256
+          git diff --binary --full-index "$APPROVED_SHA" "$PREVIOUS_SHA" | sha256sum | tee api34-evidence/trace.sha256
+          grep -q '^0aac7e6edebb06e5757a4c5222384f103dc818562d831c89acc11b98cbad65ae ' api34-evidence/patch.sha256
+          grep -q '^5be89f9df49343b62c721b90d3318644551270e7cf439d0b53feeaa94b7626a5 ' api34-evidence/trace.sha256
+          git diff --binary --full-index "$PREVIOUS_SHA" "$RECREATION_SHA" | sha256sum | tee api34-evidence/recreation.sha256
+          grep -q '^72d1e5d049cdef1c00c96375536511eb2e693a2b1478bb02ffe640753437f32d ' api34-evidence/recreation.sha256
+          git diff --binary --full-index "$RECREATION_SHA" "$CLEANUP_SHA" > api34-evidence/REL-02J.patch
+          test "$(wc -c < api34-evidence/REL-02J.patch)" = 1746
+          sha256sum api34-evidence/REL-02J.patch | tee api34-evidence/cleanup.sha256
+          grep -q '^707d95fb39249b78b3d50896244955141f07421bdd6ad38e6f0dee6aef0ac340 ' api34-evidence/cleanup.sha256
+          test "$(git diff --name-only "$CLEANUP_SHA" HEAD)" = "app/src/androidTest/java/ru/gleb/readingjournal/LibraryTestTrace.kt"
+          git diff --binary --full-index "$CLEANUP_SHA" HEAD > api34-evidence/REL-02L.patch
+          git diff --binary --full-index "$BASE_SHA" HEAD > api34-evidence/PR12-to-REL-02L.patch
+          echo 'ec0381b98d125155727b0b4eed92244b7f98b9f113dc6afc5b3c333a112ac1d2  api34-evidence/REL-02L.patch' | sha256sum --check
+          echo '20b022bec79ed0f026093f0d3ebed8a8546fdf15bd7a3b8efda1fcebca9862b1  api34-evidence/PR12-to-REL-02L.patch' | sha256sum --check
+          printf '%s\n' "$GITHUB_SHA" "$SOURCE_SHA" "$SOURCE_TREE" "$CLEANUP_SHA" "$CLEANUP_TREE" "$RECREATION_SHA" "$RECREATION_TREE" "$PREVIOUS_SHA" "$APPROVED_SHA" "$BASE_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" | tee api34-evidence/revisions.txt
+          printf '%s\n' "$SELECTED" | sed '/^$/d' > api34-evidence/selected.txt
+          test "$(sort -u api34-evidence/selected.txt | wc -l)" = 3
+          echo '7f12e3c4d049603e5861e5d1cd0ff374364ab751c056dd4fdd5b89f4f58865a0  api34-evidence/selected.txt' | sha256sum --check
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: '17.0.21+9'
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
+        with:
+          cache-read-only: true
+      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
+        with:
+          cmdline-tools-version: '16111833'
+          packages: ''
+      - run: android --no-metrics --sdk="$ANDROID_HOME" sdk install platform-tools platforms/android-37.1 build-tools/36.0.0
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --settle --name-match=kvm
+          test -c /dev/kvm -a -r /dev/kvm -a -w /dev/kvm
+      - name: Prepare isolated Android run and log capture
+        shell: bash
+        run: |
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest --console=plain
+          sha256sum app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk | tee api34-evidence/apks.sha256
+          cat > "$RUNNER_TEMP/rotation.py" <<'PY'
+          """Read-only API 34 auto-rotation probe for the isolated emulator job."""
+          from datetime import datetime, timezone
+          import json
+          from pathlib import Path
+          import re
+          import subprocess
+          import sys
+          import time
+
+          OUT = Path('api34-evidence')
+          TRACE = OUT / 'rotation.jsonl'
+          KEYS = ('accelerometer_rotation', 'user_rotation')
+          TIMEOUT = 45
+          INTERVAL = 1.0
+          COUNT = 4
+
+
+          def window_lines(dump):
+              # Ignore cached rotation history and other displays.
+              displays = re.split(r'(?m)^[ \t]*Display: mDisplayId=(\d+)\b', dump)
+              primary = [block for number, block in zip(displays[1::2], displays[2::2]) if number == '0']
+              if len(primary) != 1:
+                  return []
+              return [s.strip() for s in primary[0].splitlines()
+                      if s.strip().startswith(('mUserRotationMode=', 'mCurrentFocus=', 'mFocusedApp=',
+                                               'mObscuringWindow=', 'mTopFullscreenOpaqueWindowState='))]
+
+
+          def agrees(pair, window):
+              auto, user = pair
+              if auto not in ('0', '1') or user not in ('0', '1', '2', '3'):
+                  return False
+              mode = ('LOCKED', 'FREE')[int(auto)]
+              prefix = f'mUserRotationMode=USER_ROTATION_{mode} mUserRotation=ROTATION_{90 * int(user)}'
+              modes = [s for s in window if s.startswith('mUserRotationMode=')]
+              return len(modes) == 1 and (modes[0] + ' ').startswith(prefix + ' ')
+
+
+          def focused(window):
+              # This fresh default AOSP image starts in Launcher, not an installed test.
+              if any('FallbackHome' in s for s in window):
+                  return False
+              for prefix, kind in [('mCurrentFocus=', 'Window{'), ('mFocusedApp=', 'ActivityRecord{')]:
+                  lines = [s for s in window if s.startswith(prefix)]
+                  if (len(lines) != 1 or not lines[0].startswith(prefix + kind)
+                          or ' u0 com.android.launcher3/' not in lines[0]):
+                      return False
+              return True
+
+
+          def wait_ready(observe, deadline):
+              previous, count = None, 0
+              while time.monotonic() < deadline:
+                  pair, window = observe(deadline)
+                  if time.monotonic() >= deadline:
+                      break
+                  if agrees(pair, window) and focused(window):
+                      count = count + 1 if pair == previous else 1
+                      if count == COUNT:
+                          return pair
+                  else:
+                      count = 0
+                  previous = pair
+                  time.sleep(max(0, min(INTERVAL, deadline - time.monotonic())))
+              raise TimeoutError(f'No {COUNT} consecutive consistent samples in {TIMEOUT}s, see {TRACE}')
+
+
+          def log(**fields):
+              with TRACE.open('a') as f:
+                  print(json.dumps(fields, ensure_ascii=False), file=f)
+
+
+          def now():
+              return datetime.now(timezone.utc).isoformat(timespec='milliseconds')
+
+
+          def read(phase, command, deadline, select=None):
+              start = dict(phase=phase, command=command, start=now(), start_ns=time.monotonic_ns())
+              remaining = deadline - time.monotonic()
+              if remaining <= 0:
+                  log(**start, end=now(), end_ns=time.monotonic_ns(), error='deadline')
+                  raise TimeoutError(f'{phase}: deadline before {command}')
+              try:
+                  raw = subprocess.check_output(['adb', 'shell', *command.split()], text=True,
+                                                timeout=min(6, remaining))
+              except (OSError, subprocess.SubprocessError) as error:
+                  log(**start, end=now(), end_ns=time.monotonic_ns(), error=str(error))
+                  raise
+              value = select(raw) if select else raw.removesuffix('\n')
+              log(**start, end=now(), end_ns=time.monotonic_ns(), value=value)
+              return value
+
+
+          def sample(phase, deadline):
+              def settings():
+                  return tuple(read(phase, 'settings get system ' + key, deadline) for key in KEYS)
+
+              pair = settings()
+              user = read(phase, 'am get-current-user', deadline)
+              uptime = read(phase, 'cat /proc/uptime', deadline)
+              if user != '0' or not re.fullmatch(r'\d+\.\d+ \d+\.\d+', uptime):
+                  raise ValueError(f'Unexpected Android user {user!r} or uptime {uptime!r}')
+              wm = read(phase, 'dumpsys window displays', deadline, window_lines)
+              if settings() != pair:
+                  log(phase=phase, rejected='rotation changed across window dump')
+                  return pair, []
+              if not agrees(pair, wm) or (phase != 'after' and not focused(wm)):
+                  log(phase=phase, rejected='invalid pair, inconsistent display 0 or no Launcher focus')
+              return pair, wm
+
+
+          def provider_lines(raw):
+              # Keep section boundaries with the selected keys, never the entire provider dump.
+              return [line.strip() for line in raw.splitlines() if re.search(
+                  r'^\s*(?:\w+ SETTINGS \(user \d+\)|Historical operations)\s*$'
+                  r'|\b(?:accelerometer_rotation|user_rotation|screen_off_timeout)\b', line)]
+
+
+          def check_provider(phase, lines, expected):
+              header = 'SYSTEM SETTINGS (user 0)'
+              if lines.count(header) != 1:
+                  raise ValueError(f'{phase}: missing or duplicate {header}')
+              current = {}
+              for line in lines[lines.index(header) + 1:]:
+                  if line == 'Historical operations' or ' SETTINGS (user ' in line:
+                      break
+                  # AOSP SettingsProvider.dumpSettingsLocked. Package, default and tag are optional.
+                  match = re.match(r'^_id:\S+\s+name:(\S+)\s+(?:pkg:\S+\s+)?value:(\S+)', line)
+                  if match and match[1] in KEYS:
+                      if match[1] in current:
+                          raise ValueError(f'{phase}: duplicate provider {match[1]}')
+                      current[match[1]] = match[2]
+              for key, value in zip(KEYS, expected):
+                  if current.get(key) != value:
+                      raise ValueError(f'{phase} provider {key}: {value} -> {current.get(key)!r}')
+
+
+          def provider(phase, deadline):
+              return read(phase, 'dumpsys settings', deadline, provider_lines)
+
+
+          def monitor(deadline):
+              # Bound the two actual settings reads by guest timestamps. No other ADB call in between.
+              read('during', 'cat /proc/uptime', deadline)
+              for key in KEYS:
+                  read('during', 'settings get system ' + key, deadline)
+              read('during', 'cat /proc/uptime', deadline)
+              if read('during', 'am get-current-user', deadline) != '0':
+                  raise ValueError('Unexpected Android user during instrumentation')
+
+
+          def during_intervals(rows):
+              commands = ['cat /proc/uptime', *('settings get system ' + key for key in KEYS),
+                          'cat /proc/uptime', 'am get-current-user']
+              during = [r for r in rows if r['phase'] == 'during']
+              intervals = []
+              previous_ns = previous_ms = 0
+              for index in range(0, len(during), len(commands)):
+                  group = during[index:index + len(commands)]
+                  if [r.get('command') for r in group] != commands or group[-1]['value'] != '0':
+                      raise ValueError('Incomplete or unordered timed rotation probe')
+                  stamps = []
+                  for row in group:
+                      if not previous_ns <= row['start_ns'] <= row['end_ns']:
+                          raise ValueError('Unordered host probe times')
+                      previous_ns = row['end_ns']
+                      if row['command'] == 'cat /proc/uptime':
+                          match = re.fullmatch(r'(\d+)\.(\d\d) \d+\.\d+', row['value'])
+                          if not match:
+                              raise ValueError('Invalid guest uptime')
+                          stamp = 1000 * int(match[1]) + 10 * int(match[2])
+                          if stamp < previous_ms:
+                              raise ValueError('Unordered guest probe times')
+                          previous_ms = stamp
+                          stamps.append(stamp)
+                  # Linux /proc/uptime truncates to 10 ms. Include that uncertainty at the end.
+                  intervals.append((stamps[0], stamps[1] + 10))
+              if not intervals:
+                  raise ValueError('Missing timed rotation probes')
+              return intervals
+
+
+          def prepare():
+              deadline = time.monotonic() + TIMEOUT
+              TRACE.touch(exist_ok=False)
+              sample('first', deadline)
+              provider('first', deadline)
+              pair = wait_ready(lambda end: sample('boot', end), deadline)
+              log(phase='baseline', at=now(), monotonic_ns=time.monotonic_ns(), pair=pair)
+              print('Locked pre-install baseline', pair, flush=True)
+
+
+          def history():
+              return [json.loads(line) for line in TRACE.read_text().splitlines()]
+
+
+          def baseline(rows):
+              [pair] = [row['pair'] for row in rows if row['phase'] == 'baseline']
+              return tuple(pair)
+
+
+          def check_snapshot(phase, expected):
+              lines = (OUT / (phase + '.txt')).read_text().splitlines()
+              for key, value in zip(KEYS, expected):
+                  prefix = 'system ' + key + '='
+                  if [s for s in lines if s.startswith(prefix)] != [prefix + value]:
+                      raise ValueError(f'{phase}: expected exactly one {prefix}{value}')
+              wm = window_lines((OUT / ('window-' + phase + '.txt')).read_text())
+              if not agrees(expected, wm) or (phase == 'before' and not focused(wm)):
+                  raise ValueError(f'{phase}: WindowManager disagrees with {expected}: {wm}')
+
+
+          def run(command):
+              expected = baseline(history())
+              check_snapshot('before', expected)
+              check_provider('before', provider('before', time.monotonic() + 6), expected)
+              pair, wm = sample('before', time.monotonic() + 12)
+              if pair != expected or not agrees(pair, wm) or not focused(wm):
+                  raise ValueError(f'Unstable before installation: {expected} -> {pair}, {wm}')
+              log(phase='launch', at=now(), monotonic_ns=time.monotonic_ns())
+              with subprocess.Popen(command) as suite:
+                  while suite.poll() is None:
+                      try:
+                          monitor(time.monotonic() + 10)
+                      except (OSError, subprocess.SubprocessError, ValueError) as error:
+                          # Keep collecting and let the existing suite finish exactly once.
+                          log(phase='during', at=now(), error=str(error))
+                      try:
+                          suite.wait(timeout=INTERVAL)
+                      except subprocess.TimeoutExpired:
+                          pass
+              log(phase='exit', at=now(), monotonic_ns=time.monotonic_ns(), status=suite.returncode)
+              return suite.returncode
+
+
+          def check_trace(rows):
+              expected = baseline(rows)
+              phases = [row['phase'] for row in rows]
+              if any('error' in row for row in rows):
+                  raise ValueError('Rotation observation failed')
+              checkpoints = ['first', 'boot', 'baseline', 'before', 'launch', 'during', 'exit', 'after']
+              if [p for i, p in enumerate(phases) if not i or p != phases[i-1]] != checkpoints:
+                  raise ValueError('Missing or unordered rotation observations')
+              readings = []
+              for row in rows[phases.index('baseline') + 1:]:
+                  if 'rejected' in row:
+                      raise ValueError(f"{row['phase']}: {row['rejected']}")
+                  for key, value in zip(KEYS, expected):
+                      if row.get('command') == 'settings get system ' + key:
+                          if row['value'] != value:
+                              raise ValueError(f"{row['start']} {row['phase']} {key}: {value} -> {row['value']}")
+                          readings.append((row['phase'], key))
+              for phase in ('before', 'during', 'after'):
+                  if any((phase, key) not in readings for key in KEYS):
+                      raise ValueError('No rotation pair ' + phase)
+              for i in range(0, len(readings), 2):
+                  if readings[i:i+2] != [(readings[i][0], key) for key in KEYS]:
+                      raise ValueError('Incomplete rotation pair')
+              for phase in ('before', 'after'):
+                  dumps = [r['value'] for r in rows if r['phase'] == phase and r.get('command') == 'dumpsys settings']
+                  if len(dumps) != 1:
+                      raise ValueError(f'{phase}: missing or duplicate provider observation')
+                  check_provider(phase, dumps[0], expected)
+              return expected
+
+
+          def finish():
+              pair, wm = sample('after', time.monotonic() + 12)
+              provider('after', time.monotonic() + 6)
+              rows = history()
+              expected = check_trace(rows)
+              during_intervals(rows)
+              check_snapshot('after', expected)
+              if not agrees(pair, wm):
+                  raise ValueError(f'Final WindowManager disagrees with {pair}: {wm}')
+
+
+          if __name__ == '__main__':
+              if sys.argv[1:] == ['ready']:
+                  prepare()
+              elif sys.argv[1:] == ['finish']:
+                  finish()
+              elif sys.argv[1:2] == ['run'] and sys.argv[2:]:
+                  sys.exit(run(sys.argv[2:]))
+              else:
+                  sys.exit('Expected ready, run COMMAND, or finish')
+          PY
+          echo "553000e13a654b1b5414d4a946507cb21fd216b6ea34191325881a8c5a51ce67  $RUNNER_TEMP/rotation.py" | sha256sum --check
+          cat > "$RUNNER_TEMP/rel02m-run.sh" <<'SH'
+          set -euo pipefail
+          out=api34-evidence
+          timeout 6 adb devices -l | tee "$out/devices.txt"
+          test "$(timeout 6 adb devices | awk 'NR > 1 && NF {print $1,$2}')" = "$(timeout 6 adb get-serialno) device"
+          [[ "$(timeout 6 adb get-serialno)" == emulator-* ]]
+          for prop in ro.build.version.sdk ro.product.cpu.abi sys.boot_completed; do
+            printf '%s=' "$prop"
+            timeout 6 adb shell getprop "$prop"
+          done | tr -d '\r' | tee "$out/boot.txt"
+          test "$(cat "$out/boot.txt")" = $'ro.build.version.sdk=34\nro.product.cpu.abi=x86_64\nsys.boot_completed=1'
+          timeout 6 adb shell pm list packages ru.gleb.readingjournal > "$out/initial-packages.txt"
+          if grep -q '^package:' "$out/initial-packages.txt"; then exit 1; fi
+          timeout 6 adb shell getprop ro.build.fingerprint | tee "$out/fingerprint.txt"
+          probe="$RUNNER_TEMP/rotation.py"
+          timeout 47s python3 "$probe" ready 2>&1 | tee "$out/readiness.log"
+          save_config() {
+            {
+              for key in 'system font_scale' 'global animator_duration_scale' 'system user_rotation' 'system accelerometer_rotation'; do
+                printf '%s %s\n' "$(date -u +%FT%T.%NZ)" "$key" >> "$out/times-$1.txt"
+                printf '%s=' "$key"
+                timeout 12 adb shell settings get $key || return 1
+              done
+              timeout 12 adb shell cmd uimode night || return 1
+              timeout 12 adb shell wm size || return 1
+              timeout 12 adb shell wm density || return 1
+              timeout 12 adb shell dumpsys input | sed -n '/SurfaceOrientation:/p' || return 1
+            } | tr -d '\r' | tee "$out/$1.txt" || return 1
+            date -u +%FT%T.%NZ >> "$out/times-$1.txt"
+            timeout 12 adb shell dumpsys window displays > "$out/window-$1.txt" || return 1
+            date -u +%FT%T.%NZ >> "$out/times-$1.txt"
+          }
+          save_config before
+          if ! awk -F= '$1 == "system font_scale" { n++; if ($0 == "system font_scale=null") ok++ }
+                        END { exit !(n == 1 && ok == 1) }' "$out/before.txt"; then
+            echo "Expected exactly one system font_scale=null before instrumentation. Stopping." | tee "$out/precondition-failure.txt"
+            exit 1
+          fi
+          selected=$(paste -sd, "$out/selected.txt")
+          test -n "$selected"
+          adb logcat -T 1 -v threadtime -s TestRunner:I UI03Test:I LifecycleMonitor:D IdlingRegistry:D '*:S' > "$out/runner.log" 2>&1 &
+          monitor=$!
+          trap 'kill "$monitor" 2>/dev/null || true' EXIT
+          status=0
+          python3 "$probe" run python3 .github/scripts/run_android_instrumentation.py \
+            ./gradlew :app:connectedDebugAndroidTest --console=plain \
+            -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true \
+            "-Pandroid.testInstrumentationRunnerArguments.class=$selected" || status=$?
+          if grep -q '"phase": "exit"' "$out/rotation.jsonl"; then
+            echo "Instrumentation exit code $status" | tee "$out/exit.txt"
+          else
+            echo "Instrumentation not confirmed, guard status $status" | tee "$out/exit.txt"
+            exit 1
+          fi
+          if [ "$status" -ne 0 ]; then
+            timeout 12 adb logcat -d -t 3500 -v threadtime > "$out/failure.log" || true
+            timeout 12 adb shell dumpsys activity activities > "$out/activity.txt" || true
+            timeout 12 adb exec-out run-as ru.gleb.readingjournal tar -C files -cf - screenshots/ui05 > "$out/trace.tar" || true
+          fi
+          save_config after || {
+            echo "Final snapshot failed" | tee "$out/snapshot-error.txt"
+            if [ "$status" = 0 ]; then status=1; fi
+          }
+          python3 "$probe" finish 2>&1 | tee "$out/rotation-check.log" || { if [ "$status" = 0 ]; then status=1; fi; }
+          diff -u "$out/before.txt" "$out/after.txt" > "$out/settings.diff" || { if [ "$status" = 0 ]; then status=1; fi; }
+          grep -E 'TestRunner: (started|finished|failed):|REL02G_BEFORE|REL02G_AFTER|REL02L_| STALL |REL02H ' "$out/runner.log" || true
+          cat "$out/settings.diff"
+          exit "$status"
+          SH
+          bash -n "$RUNNER_TEMP/rel02m-run.sh"
+      - name: Run three REL-02M methods in a single instrumentation on API 34
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
+        with:
+          emulator-build: '16863232'
+          api-level: 34
+          arch: x86_64
+          target: default
+          profile: pixel_2
+          disable-linux-hw-accel: false
+          disable-animations: false
+          emulator-options: -accel on -no-window -gpu swiftshader -noaudio -no-boot-anim -camera-back none -no-metrics -wipe-data -no-snapshot -debug adb
+          script: bash "$RUNNER_TEMP/rel02m-run.sh"
+      - name: Check exact JUnit results, test order, single PID, layout and teardown
+        if: always()
+        shell: bash
+        run: |
+          PYTHONPATH="$RUNNER_TEMP:.github/scripts" python3 - <<'PY' 2>&1 | tee api34-evidence/validation.txt
+          import hashlib, os, re, sys, struct
+          from pathlib import Path
+          from verify_test_results import verify
+
+          out = Path('api34-evidence')
+          expected = (out / 'selected.txt').read_text().splitlines()
+          result_dir = Path('app/build/outputs/androidTest-results/connected/debug')
+          log = (out / 'runner.log').read_text(errors='replace')
+          pattern = r'(\d+)\s+\d+\s+I\s+TestRunner\s*:\s+(started|finished):\s+(\w+)\(([\w.]+)\)'
+          events = [(pid, action, cls + '#' + test) for pid, action, test, cls in re.findall(pattern, log)]
+          for event in events:
+              print(*event)
+          start = [name for pid, action, name in events if action == 'started']
+          errors = []
+          def require(condition, reason):
+              if not condition:
+                  errors.append(reason)
+          require(len(expected) == len(set(expected)) == 3, 'Invalid filter')
+          require(start == expected, 'Unexpected or missing TestRunner starts')
+          require(len({pid for pid, _, _ in events}) == 1, 'No single PID')
+          require(not re.search(r'TestRunner\s*:\s+failed:', log), 'TestRunner failure')
+          require([(a, n) for _, a, n in events] == [(a, n) for n in start for a in ('started', 'finished')],
+                  'Incomplete or unordered TestRunner events')
+          try:
+              actual = verify(result_dir, 3, exact=True)
+              require(actual == {tuple(item.split('#')) for item in expected}, 'JUnit ID mismatch')
+          except Exception as failure:
+              errors.append('JUnit verification: ' + str(failure))
+          for name in expected:
+              path = 'logcat-' + name.replace('#', '-') + '.txt'
+              files = list(result_dir.rglob(path))
+              require(len(files) == 1 and files[0].stat().st_size > 0, 'Missing or duplicate ' + path)
+          require(hashlib.sha256((out / 'selected.txt').read_bytes()).hexdigest() ==
+                  '7f12e3c4d049603e5861e5d1cd0ff374364ab751c056dd4fdd5b89f4f58865a0', 'Filter changed')
+          runs = re.findall(r'(\d+)\s+\d+\s+I\s+TestRunner\s*:\s+run (started|finished): ([^\r\n]+)', log)
+          require([(action, message) for _, action, message in runs] ==
+                  [('started', '3 tests'), ('finished', '3 tests, 0 failed, 0 ignored')] and
+                  {pid for pid, _, _ in runs} == {pid for pid, _, _ in events}, 'Expected one complete runner session')
+          require((out / 'exit.txt').read_text().splitlines() == ['Instrumentation exit code 0'], 'Instrumentation failed')
+          before = (out / 'before.txt').read_bytes()
+          after = (out / 'after.txt').read_bytes()
+          print('Before', before.decode(), 'After', after.decode(), sep='\n')
+          for name, snapshot in [('before', before), ('after', after)]:
+              rows = [row for row in snapshot.splitlines() if row.startswith(b'system font_scale=')]
+              require(rows == [b'system font_scale=null'], name + ': expected exactly one system font_scale=null')
+          require(before == after, 'Device settings changed')
+          diff = out / 'settings.diff'
+          require(diff.is_file() and diff.stat().st_size == 0, 'Missing or nonempty settings.diff')
+
+          screens = Path('app/build/emulator-screenshots/screenshots')
+          sha = os.environ['SOURCE_SHA']
+          forms = (screens / 'ui05' / sha / 'ui05-dark.txt').read_text()
+          matrix = (screens / 'ui03' / sha / 'accessibility-matrix.txt').read_text()
+          records = re.findall(r'REL02G_(BEFORE|AFTER) raw=(\S+) effective=(\S+) orientation=([12]) requested=(-?\d+) pid=(\d+)$',
+                               forms, re.M)
+          print('BookForms(raw, effective, orientation, requested, pid)', records)
+          require([r[0] for r in records] == ['BEFORE', 'AFTER'] and
+                  forms.count('REL02G_BEFORE') == forms.count('REL02G_AFTER') == 1, 'Expected one BEFORE and one AFTER')
+          if len(records) == 2:
+              require(records[0][1:] == records[1][1:], 'BookForms changed settings')
+              require(all(r[1:3] == ('null', '1.0') for r in records), 'Expected raw=null effective=1.0 in both snapshots')
+              require({r[-1] for r in records} == {pid for pid, _, _ in events}, 'BookForms PID mismatch')
+          for line in forms.splitlines():
+              if 'REL02H ' in line or 'REL02G_' in line or 'END shell settings' in line or ' READY ' in line:
+                  print(line)
+          require('REL02H primary failure:' not in forms, 'Primary recreation failure')
+
+          def state(phase, field, pattern):
+              observations = re.findall(r'REL02H ' + phase + ' ' + field + r' count=1 ([^\n]*)', forms)
+              matches = list(re.finditer(pattern, observations[0])) if len(observations) == 1 else []
+              match = matches[0] if len(matches) == 1 else None
+              require(match is not None, 'Missing or invalid ' + phase + ' ' + field)
+              return match.groups() if match else None
+
+          for phase in ('before-collapse', 'after-collapse', 'after-expand', 'before-recreate', 'after-recreate'):
+              target = 'Свёрнуто' if phase == 'after-collapse' else 'Развёрнуто'
+              state(phase, 'form-extras', 'state=' + target + ' ')
+          scroll, tops = [], []
+          for phase in ('before-recreate', 'after-recreate'):
+              for field in ('form-title', 'form-publisher'):
+                  state(phase, field, r' exact=true$')
+              scroll.append(state(phase, 'book-form', r'\bscroll=(\d+(?:\.\d+)?)/(\d+(?:\.\d+)?)\b'))
+              top = state(phase, 'form-save', r'bounds=Rect\.fromLTRB\([^,]+, (-?[\d.]+),')
+              if top:
+                  tops.append(float(top[0]))
+          print('Recreated form scroll', scroll, 'save button y', tops)
+          require(scroll[0] and scroll[0] == scroll[1], 'Scroll position or range changed on recreation')
+          require(len(tops) == 2 and abs(tops[0] - tops[1]) <= 2, 'Save button moved by more than 2 px')
+
+          def window(label, font, orientation=r'\d+'):
+              desc = re.escape(label)
+              return [r'START RESUMED window ' + desc + '$',
+                      r'READY \S+ font=' + re.escape(font) + ' orientation=' + orientation + r' .*attached=true focus=true$',
+                      r'END RESUMED window ' + desc + ' ', r'END Compose idle ' + desc + ' ']
+
+          def put(scale):
+              return r'END shell settings put system font_scale ' + re.escape(scale) + ' '
+
+          def check_display(name, trace, steps, original_orientation):
+              steps += [put('1.0'), *window('original font', '1.0'),
+                        *window('original orientation and font', '1.0', original_orientation),
+                        r'START shell settings delete system font_scale$', r'END shell settings delete system font_scale ',
+                        r'END shell settings get system font_scale ']
+              if name == 'BookForms':
+                  steps += [r'END shell settings get system font_scale ', 'REL02G_AFTER ']
+              require(trace.count('START shell settings delete system font_scale') == 1, name + ': expected one delete')
+              cursor = 0
+              for pattern in steps:
+                  found = re.compile(pattern, re.M).search(trace, cursor)
+                  if not found:
+                      errors.append(name + ': missing or out of order: ' + pattern)
+                      break
+                  cursor = found.end()
+
+          matrix_steps = window('initial display', '1.0')
+          for theme in ('LIGHT', 'DARK'):
+              for scale in ('1.0', '1.3', '1.5'):
+                  matrix_steps += [put(scale), *window('font=' + scale, scale)]
+          ready = re.findall(r' READY \S+ font=(\S+) orientation=(\d+)', matrix)
+          print('AccessibilityMatrix READY (font, orientation)', ready)
+          check_display('AccessibilityMatrix', matrix, matrix_steps, ready[0][1] if ready else 'missing')
+          if len(records) == 2:
+              # Each put is followed by awaitDisplay in the pinned test. Reaching frame 14 and passing
+              # requires both portrait windows to have been laid out at the requested effective scales.
+              orientation = records[0][3]
+              form_steps = ['REL02G_BEFORE ', *window('initial display', '1.0', orientation),
+                            'REL02H before-recreate book-form ', 'REL02H after-recreate book-form ',
+                            put('1.3'), put('1.5'), 'END write screenshot ui05-14-dark-large ',
+                            'END write screenshot ui05-15-menu-landscape ', 'END write screenshot ui05-16-information-landscape ']
+              check_display('BookForms', forms, form_steps, orientation)
+          for label in ('14-dark-large', '15-menu-landscape', '16-information-landscape'):
+              png = screens / 'ui05' / sha / ('ui05-' + label + '.png')
+              data = png.read_bytes() if png.is_file() else b''
+              print('Screenshot', label, len(data), hashlib.sha256(data).hexdigest())
+              require(len(data) > 1024 and data[:8] == bytes.fromhex('89504e470d0a1a0a') and
+                      min(struct.unpack('>II', data[16:24])) > 0, 'Invalid screenshot ' + label)
+          try:
+              from rotation import check_trace, check_snapshot, during_intervals, history
+              rows = history()
+              pair = check_trace(rows)
+              for phase in ('before', 'after'):
+                  check_snapshot(phase, pair)
+              # /proc/uptime and elapsedRealtime are both measured from guest boot.
+              samples = during_intervals(rows)
+              def covered(begin, end):
+                  return any(begin < start and finish < end for start, finish in samples)
+              print('External auto/user rotation', pair, 'monitor samples', len(samples))
+              for label, trace in [('accessibility-matrix', matrix), ('ui05-dark', forms)]:
+                  markers = re.findall(r'^' + re.escape(label) +
+                                       r' \+(\d+)ms REL02L_(BEFORE|AFTER) accelerometer_rotation=([01])$', trace, re.M)
+                  print(label, 'elapsed ms, phase, auto', markers)
+                  require(trace.count('REL02L_') == 2 and [(phase, auto) for _, phase, auto in markers] ==
+                          [('BEFORE', pair[0]), ('AFTER', pair[0])], label + ': missing or changed internal rotation')
+                  if len(markers) == 2:
+                      require(covered(int(markers[0][0]), int(markers[1][0])),
+                              label + ': no external sample in the test interval')
+              # BookAccessibility has no trace file. Anchor its two guest logcat times to the
+              # last elapsedRealtime marker of the preceding method on that same guest.
+              from datetime import datetime
+              prefix = r'^\d\d-\d\d (\d\d:\d\d:\d\d\.\d+)\s+.*?'
+              anchors = re.findall(prefix + r'UI03Test\s*:\s+accessibility-matrix \+(\d+)ms ', log, re.M)
+              anchor_time, elapsed = anchors[-1]
+              def millis(stamp):
+                  wall = datetime.strptime(stamp, '%H:%M:%S.%f')
+                  anchor = datetime.strptime(anchor_time, '%H:%M:%S.%f')
+                  return int(elapsed) + (wall - anchor).total_seconds() % 86400 * 1000
+              middle = re.escape(expected[1].split('#')[1])
+              begin, end = [millis(stamp) for stamp in re.findall(
+                  prefix + r'TestRunner\s*:\s+(?:started|finished): ' + middle + r'\(', log, re.M)]
+              print('BookAccessibility estimated guest elapsed interval (ms)', begin, end)
+              require(covered(begin, end),
+                      'BookAccessibility: no external sample in the test interval')
+          except Exception as failure:
+              errors.append("Rotation observations: " + str(failure))
+          if errors:
+              sys.exit('\n'.join(errors))
+          print('REL-02M verified three unique passes, single PID, exact order, restored book metadata and unchanged settings.')
+          PY
+      - name: Record primary emulator observations in the log
+        if: always()
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          # Keep a small, lossless duplicate of the emulator's primary observations in the job log.
+          import base64, hashlib, io, zipfile
+          from pathlib import Path
+          out = Path('api34-evidence')
+          screens = Path('app/build/emulator-screenshots')
+          junit = Path('app/build/outputs/androidTest-results/connected/debug')
+          buf = io.BytesIO()
+          with zipfile.ZipFile(buf, 'w', compression=zipfile.ZIP_DEFLATED) as z:
+              for folder, patterns in [(out, ['selected.txt', 'revisions.txt', 'before.txt', 'after.txt',
+                                              'validation.txt', 'fingerprint.txt', 'devices.txt', 'patch.sha256',
+                                              'trace.sha256', 'recreation.sha256', 'cleanup.sha256', 'REL-02J.patch',
+                                              'apks.sha256', 'runner.log', 'exit.txt', 'settings.diff', 'initial-packages.txt',
+                                              'boot.txt', 'precondition-failure.txt', 'rotation.jsonl', 'readiness.log',
+                                              'rotation-check.log', 'snapshot-error.txt', 'window-*.txt', 'times-*.txt', '*02L.patch']),
+                                       (screens, ['*.txt', '*.png']),
+                                       (junit, ['TEST-*.xml', 'logcat-*txt'])]:
+                  for pattern in patterns:
+                      for path in sorted(folder.rglob(pattern)):
+                          if path.is_file():
+                              z.write(path)
+          payload = buf.getvalue()
+          print('REL02M_ZIP', len(payload), hashlib.sha256(payload).hexdigest())
+          for offset in range(0, len(payload), 2400):
+              print('REL02M_OBS', offset, base64.b64encode(payload[offset:offset+2400]).decode())
+          PY
+      - name: Upload diagnostic evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: rel-02m-api34-${{ github.sha }}-attempt-${{ github.run_attempt }}
+          path: |
+            api34-evidence/
+            app/build/outputs/androidTest-results/connected/debug/**/TEST-*.xml
+            app/build/outputs/androidTest-results/connected/debug/**/logcat-*.txt
+            app/build/emulator-screenshots/
+            app/build/android-diagnostics/
+            app/build/connected-debug.log
+          retention-days: 3
+          if-no-files-found: error
