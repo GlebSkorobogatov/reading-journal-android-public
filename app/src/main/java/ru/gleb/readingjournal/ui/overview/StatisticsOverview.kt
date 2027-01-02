@@ -9,6 +9,17 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import kotlinx.coroutines.flow.first
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -37,8 +48,17 @@ fun StatisticsOverview(
         OverviewMetrics(state.snapshot, state.streak)
         PeriodArrows(state.period, onStepPeriod)
         destinations.forEach { destination ->
-            OverviewLink(destination) { onOpen(destination) }
+            if (destination == StatisticsDestination.RECORDS && !state.recordsAvailable) {
+                UnavailableCard("Рекорды пока недоступны")
+            } else OverviewLink(destination) { onOpen(destination) }
         }
+    }
+}
+
+@Composable
+private fun UnavailableCard(label: String) {
+    JournalCard(Modifier.fillMaxWidth()) {
+        Text(label, style = JournalType.secondary, color = LocalJournalColors.current.textSecondary)
     }
 }
 
@@ -71,7 +91,7 @@ private fun OverviewMetrics(snapshot: PeriodSnapshot, streak: Int) {
                 MetricCell("Про\u00adчте\u00adния", "Завершённые прочтения", snapshot.completedCycles,
                     Modifier.weight(1f), "cycles")
                 VerticalDivider(Modifier.fillMaxHeight().testTag("overview-divider-cycles"), Metric.border, colors.outline)
-                MetricCell("Серия", "Текущая серия", QuantityUi(streak), Modifier.weight(1f), "streak")
+                MetricCell("Серия", "Текущая серия", MetricUi(streak.toLong()), Modifier.weight(1f), "streak")
             }
             val explanations = listOfNotNull(snapshot.pages.explanation, snapshot.completedCycles.explanation).distinct()
             if (explanations.isNotEmpty()) {
@@ -86,7 +106,7 @@ private fun OverviewMetrics(snapshot: PeriodSnapshot, streak: Int) {
 }
 
 @Composable
-private fun MetricCell(label: String, accessibleLabel: String, quantity: QuantityUi,
+private fun MetricCell(label: String, accessibleLabel: String, quantity: MetricUi,
     modifier: Modifier, key: String) {
     val colors = LocalJournalColors.current
     val exactValue = quantity.value?.let(::formatCount) ?: "—"
@@ -114,6 +134,9 @@ private fun MetricCell(label: String, accessibleLabel: String, quantity: Quantit
         }
     }
 }
+
+internal fun plural(count: Long, one: String, few: String, many: String) =
+    plural((count % 100).toInt(), one, few, many)
 
 internal fun plural(count: Int, one: String, few: String, many: String) = when {
     count % 100 in 11..14 -> many
@@ -158,8 +181,24 @@ private fun OverviewLink(destination: StatisticsDestination, onClick: () -> Unit
 private fun OverviewCard(onClick: () -> Unit, tag: String, label: String,
     content: @Composable ColumnScope.() -> Unit) {
     val colors = LocalJournalColors.current
-    Surface(onClick = onClick, modifier = Modifier.fillMaxWidth().heightIn(min = Metric.touch).testTag(tag)
-        .semantics { role = Role.Button; contentDescription = label },
+    // The root entry is saved while its child is in front. Return keyboard focus to the
+    // caller only after this entry has resumed, never while the pager is swiping.
+    val focus = remember { FocusRequester() }
+    val owner = LocalLifecycleOwner.current
+    var restore by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(owner) {
+        if (restore) {
+            owner.lifecycle.currentStateFlow.first { it == Lifecycle.State.RESUMED }
+            focus.requestFocus()
+            restore = false
+        }
+    }
+    Surface(onClick = {
+        restore = true
+        onClick()
+    },
+        modifier = Modifier.focusRequester(focus).fillMaxWidth().heightIn(min = Metric.touch).testTag(tag)
+            .semantics { role = Role.Button; contentDescription = label },
         shape = JournalShape.card, color = colors.surface, border = BorderStroke(Metric.border, colors.outline)) {
         Column(Modifier.padding(horizontal = Space.lg, vertical = Space.md),
             verticalArrangement = Arrangement.spacedBy(Space.sm), content = content)
@@ -167,13 +206,17 @@ private fun OverviewCard(onClick: () -> Unit, tag: String, label: String,
 }
 
 /** Keep display grouping breakable on narrow cells, including legacy Android font scaling. */
-internal fun formatCount(value: Int): String =
+internal fun formatCount(value: Int): String = formatCount(value.toLong())
+
+internal fun formatCount(value: Long): String =
     NumberFormat.getIntegerInstance(Locale.forLanguageTag("ru-RU")).format(value)
         .map { if (it.isWhitespace() || Character.isSpaceChar(it)) ' ' else it }.joinToString("")
 
-internal fun formatOverviewPages(value: Int): String {
+internal fun formatOverviewPages(value: Int) = formatOverviewPages(value.toLong())
+
+private fun formatOverviewPages(value: Long): String {
     if (value !in 1_000 until 1_000_000) return formatCount(value)
     val thousands = value / 1_000
     val tenths = value % 1_000 / 100
-    return if (tenths == 0) "${thousands}K" else "$thousands,${tenths}K"
+    return if (tenths == 0L) "${thousands}K" else "$thousands,${tenths}K"
 }

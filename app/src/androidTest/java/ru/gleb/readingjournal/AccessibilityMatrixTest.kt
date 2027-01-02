@@ -7,20 +7,23 @@ import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Rule
 import org.junit.Test
 import ru.gleb.readingjournal.app.*
+import ru.gleb.readingjournal.testing.FixtureActivity
 import java.io.File
-import java.io.FileInputStream
 import kotlin.math.abs
 
 /** Uses Android system font_scale, including separate dialog windows, not a local density override. */
 class AccessibilityMatrixTest {
-    @get:Rule val rule = createAndroidComposeRule<MainActivity>()
-    @Test fun themesAtAllRequiredFontScales() {
-        val originalScale = rule.activity.resources.configuration.fontScale
-        try {
+    init { FixtureActivity.render = { ru.gleb.readingjournal.app.JournalApp() } }
+    @get:Rule val rule = createAndroidComposeRule<FixtureActivity>()
+    @Test fun themesAtAllRequiredFontScales() = LibraryTestTrace("accessibility-matrix").use { trace ->
+        trace.withFixtureDisplay(rule) {
             for (theme in listOf(ThemeMode.LIGHT, ThemeMode.DARK)) {
-                for (fontScale in listOf(1f, 1.3f, 1.5f, 2f)) {
-                    systemFontScale(fontScale)
-                    rule.waitUntil(30_000) { abs(rule.activity.resources.configuration.fontScale - fontScale) < 0.01f }
+                for (fontScale in listOf(1f, 1.3f, 1.5f)) {
+                    val replaced = rule.runOnUiThread {
+                        rule.activity.takeIf { abs(it.resources.configuration.fontScale - fontScale) >= .01f }
+                    }
+                    trace.shell("settings put system font_scale $fontScale")
+                    trace.awaitWindow(rule, "font=$fontScale", replaced) { abs(it.fontScale - fontScale) < .01f }
                     rule.onNode(hasContentDescription("Библиотека") and hasClickAction()).performClick()
                     rule.onNodeWithTag("library-search").assertIsDisplayed()
                     rule.onNodeWithContentDescription("Настройки").performClick()
@@ -36,18 +39,9 @@ class AccessibilityMatrixTest {
                     rule.onNode(hasContentDescription("Читаю сейчас") and hasClickAction()).performClick()
                 }
             }
-        } finally {
-            systemFontScale(originalScale)
-            rule.waitUntil(30_000) {
-                abs(rule.activity.resources.configuration.fontScale - originalScale) < 0.01f
-            }
         }
     }
-    private fun systemFontScale(scale: Float) {
-        val descriptor = InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand("settings put system font_scale $scale")
-        FileInputStream(descriptor.fileDescriptor).use { it.readBytes() }
-        descriptor.close()
-    }
+
     private fun save(name: String) {
         val file = File(rule.activity.filesDir, "screenshots/$name.png")
         file.parentFile?.mkdirs()

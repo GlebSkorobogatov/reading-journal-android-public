@@ -10,8 +10,10 @@ import androidx.navigation.compose.rememberNavController
 import org.junit.Assert.assertSame
 import org.junit.Rule
 import org.junit.Test
+import ru.gleb.readingjournal.app.BookInformation
 import ru.gleb.readingjournal.app.BookReading
 import ru.gleb.readingjournal.app.BookStatistics
+import ru.gleb.readingjournal.app.EditBook
 import ru.gleb.readingjournal.app.JournalApp
 import ru.gleb.readingjournal.app.openBook
 import ru.gleb.readingjournal.demo.DemoAction
@@ -58,6 +60,15 @@ class BookRouteTest {
         rule.runOnIdle { nav.openBook(BookReading(BookId("another/missing"))) }
         rule.onNodeWithTag("book-details-atlas").assertIsDisplayed()
         rule.onNodeWithTag("book-tab-notes").assertIsSelected()
+        val visit = rule.runOnIdle { checkNotNull(nav.currentBackStackEntry) }
+        val missing = BookId("missing/%book")
+        for (destination in listOf(BookInformation(missing), EditBook(missing), EditBook(BookId(" ")))) {
+            rule.runOnIdle { nav.openBook(destination) }
+            rule.onNodeWithTag("book-info").assertDoesNotExist()
+            rule.onNodeWithTag("book-form").assertDoesNotExist()
+            rule.onNodeWithTag("book-tab-notes").assertIsSelected()
+            rule.runOnIdle { assertSame(visit, nav.currentBackStackEntry) }
+        }
     }
 
     @Test fun exhaustedCycleAndUnknownProgressStayDistinctFromZero() {

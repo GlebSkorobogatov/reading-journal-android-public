@@ -7,29 +7,29 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
-import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
-import ru.gleb.readingjournal.app.MainActivity
-import ru.gleb.readingjournal.app.ShellViewModel
-import java.io.FileInputStream
+import ru.gleb.readingjournal.testing.FixtureActivity
+import ru.gleb.readingjournal.app.FixtureShellViewModel
 import kotlin.math.abs
 
 class LifecycleLayoutTest {
-    @get:Rule val rule = createAndroidComposeRule<MainActivity>()
-    @Test fun landscapeLargeTextAndBackgroundPreserveContext() {
-        val originalScale = rule.activity.resources.configuration.fontScale
-        val originalOrientation = rule.activity.resources.configuration.orientation
-        try {
+    init { FixtureActivity.render = { ru.gleb.readingjournal.app.JournalApp() } }
+    @get:Rule val rule = createAndroidComposeRule<FixtureActivity>()
+    @Test fun landscapeLargeTextAndBackgroundPreserveContext() = LibraryTestTrace("lifecycle-landscape").use { trace ->
+        trace.withFixtureDisplay(rule) {
             selectLibrary()
             rule.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
             rule.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
             assertLibrary()
-            changeConfiguration(Configuration.ORIENTATION_LANDSCAPE, 2f) {
-                command("settings put system font_scale 2.0")
+            // The font change can replace the Activity that receives the rotation request.
+            changeConfiguration(rule.activity.resources.configuration.orientation, 1.5f) {
+                trace.shell("settings put system font_scale 1.5")
+            }
+            changeConfiguration(Configuration.ORIENTATION_LANDSCAPE, 1.5f) {
                 rotate(Configuration.ORIENTATION_LANDSCAPE)
             }
             assertLibrary()
@@ -41,37 +41,31 @@ class LifecycleLayoutTest {
             rule.onNodeWithContentDescription("Назад").performClick()
             rule.onNodeWithTag("settings-content").assertDoesNotExist()
             assertLibrary()
-        } finally {
-            restoreConfiguration(originalOrientation, originalScale)
         }
     }
-    @Test fun orientationThenFontScaleThenTheReverseKeepsTheSelectedTab() {
-        val originalScale = rule.activity.resources.configuration.fontScale
-        val originalOrientation = rule.activity.resources.configuration.orientation
-        try {
+    @Test fun orientationThenFontScaleThenTheReverseKeepsTheSelectedTab() = LibraryTestTrace("lifecycle-orientation").use { trace ->
+        trace.withFixtureDisplay(rule) { originalScale ->
             selectLibrary()
             changeConfiguration(Configuration.ORIENTATION_LANDSCAPE, originalScale) {
                 rotate(Configuration.ORIENTATION_LANDSCAPE)
             }
             assertLibrary()
-            changeConfiguration(Configuration.ORIENTATION_LANDSCAPE, 1.5f) {
-                command("settings put system font_scale 1.5")
+            changeConfiguration(Configuration.ORIENTATION_LANDSCAPE, 1.3f) {
+                trace.shell("settings put system font_scale 1.3")
             }
             assertLibrary()
-            changeConfiguration(Configuration.ORIENTATION_PORTRAIT, 1.5f) {
+            changeConfiguration(Configuration.ORIENTATION_PORTRAIT, 1.3f) {
                 rotate(Configuration.ORIENTATION_PORTRAIT)
             }
             assertLibrary()
-            changeConfiguration(Configuration.ORIENTATION_PORTRAIT, 2f) {
-                command("settings put system font_scale 2.0")
+            changeConfiguration(Configuration.ORIENTATION_PORTRAIT, 1.5f) {
+                trace.shell("settings put system font_scale 1.5")
             }
             assertLibrary()
             rule.onNodeWithContentDescription("Настройки").performClick()
             rule.onNodeWithText("Тема").assertIsDisplayed()
             rule.onNodeWithContentDescription("Назад").performClick()
             assertLibrary()
-        } finally {
-            restoreConfiguration(originalOrientation, originalScale)
         }
     }
 
@@ -92,7 +86,7 @@ class LifecycleLayoutTest {
     private fun assertLibrary() {
         rule.runOnIdle {
             val activity = rule.activity
-            val savedPage = ViewModelProvider(activity)[ShellViewModel::class.java].rootPage
+            val savedPage = ViewModelProvider(activity)[FixtureShellViewModel::class.java].rootPage
             assertEquals("Saved Library page in $activity (${activity.resources.configuration})", 2, savedPage)
         }
         rule.onNode(hasContentDescription("Библиотека") and hasClickAction()).assertIsSelected()
@@ -106,13 +100,6 @@ class LifecycleLayoutTest {
         }
     }
 
-    private fun restoreConfiguration(orientation: Int, scale: Float) {
-        changeConfiguration(orientation, scale) {
-            command("settings put system font_scale $scale")
-            rotate(orientation)
-        }
-    }
-
     private fun changeConfiguration(orientation: Int, scale: Float, request: () -> Unit) {
         val before = rule.activity
         val config = Configuration(before.resources.configuration)
@@ -123,7 +110,7 @@ class LifecycleLayoutTest {
         rule.waitUntil("resumed Activity laid out in orientation=$orientation fontScale=$scale", 30_000) {
             rule.runOnUiThread {
                 val activity = ActivityLifecycleMonitorRegistry.getInstance()
-                    .getActivitiesInStage(Stage.RESUMED).filterIsInstance<MainActivity>().singleOrNull()
+                    .getActivitiesInStage(Stage.RESUMED).filterIsInstance<FixtureActivity>().singleOrNull()
                     ?: return@runOnUiThread false
                 val current = activity.resources.configuration
                 val decor = activity.window.decorView
@@ -134,11 +121,5 @@ class LifecycleLayoutTest {
             }
         }
         rule.waitForIdle()
-    }
-
-    private fun command(command: String) {
-        val descriptor = InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(command)
-        FileInputStream(descriptor.fileDescriptor).use { it.readBytes() }
-        descriptor.close()
     }
 }

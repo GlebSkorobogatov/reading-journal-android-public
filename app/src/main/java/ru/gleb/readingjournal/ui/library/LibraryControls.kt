@@ -205,7 +205,7 @@ internal fun LibraryToolbar(
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.sm),
                             verticalArrangement = Arrangement.spacedBy(Space.sm)) {
                             JournalChip("Без тегов", menu.draft.withoutTags, { onAction(LibraryAction.ToggleWithoutTags) })
-                            LibraryFixtures.tags.filter { it.label.contains(menu.query.trim(), ignoreCase = true) }
+                            state.tags.filter { it.label.contains(menu.query.trim(), ignoreCase = true) }
                                 .forEach { tag ->
                                     JournalChip(tag.label, tag.id in menu.draft.ids, { onAction(LibraryAction.ToggleTag(tag.id)) })
                                 }

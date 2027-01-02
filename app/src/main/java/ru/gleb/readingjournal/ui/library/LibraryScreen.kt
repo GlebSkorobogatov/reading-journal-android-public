@@ -34,7 +34,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
+import ru.gleb.readingjournal.ui.designsystem.coverPainter
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -59,6 +59,7 @@ internal fun LibraryScreen(
     onOpenBook: (BookId) -> Unit,
     onAdd: () -> Unit,
     onManageTags: () -> Unit,
+    onSearchNotes: (() -> Unit)? = null,
 ) {
     val colors = LocalJournalColors.current
     val chrome = LocalChromeObstruction.current
@@ -110,7 +111,7 @@ internal fun LibraryScreen(
                 }
             }
         }
-        val reorderModifier = if (state.canReorder) Modifier.pointerInput(scroll, rtl, state.scenario) {
+        val reorderModifier = if (state.canReorder) Modifier.pointerInput(scroll, rtl, state.scrollReset) {
             try {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
@@ -169,27 +170,33 @@ internal fun LibraryScreen(
                     LibraryStatuses(state.filters.status, { onAction(LibraryAction.Status(it)) })
                 }
                 item(key = "library-header-toolbar", span = { GridItemSpan(maxLineSpan) }) {
-                    LibraryToolbar(state, onAction, onLayout = { layout ->
-                        if (layout != state.layout) {
-                            val first = scroll.firstVisibleItemIndex
-                            if (first < HeaderCount) {
-                                // The headers are shared by both layouts. Keeping the partly visible
-                                // header keeps the first book in view without moving the toolbar.
-                                scroll.requestScrollToItem(first, scroll.firstVisibleItemScrollOffset)
-                            } else {
-                                val firstBook = scroll.layoutInfo.visibleItemsInfo.firstOrNull {
-                                    it.key in bookLookup && it.offset.y + it.size.height > 0
+                    Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
+                        if (onSearchNotes != null) JournalButton("Поиск по записям", {
+                            focus.clearFocus()
+                            onSearchNotes()
+                        }, Modifier.testTag("library-search-notes"), kind = ButtonKind.SECONDARY)
+                        LibraryToolbar(state, onAction, onLayout = { layout ->
+                            if (layout != state.layout) {
+                                val first = scroll.firstVisibleItemIndex
+                                if (first < HeaderCount) {
+                                    // The headers are shared by both layouts. Keeping the partly visible
+                                    // header keeps the first book in view without moving the toolbar.
+                                    scroll.requestScrollToItem(first, scroll.firstVisibleItemScrollOffset)
+                                } else {
+                                    val firstBook = scroll.layoutInfo.visibleItemsInfo.firstOrNull {
+                                        it.key in bookLookup && it.offset.y + it.size.height > 0
+                                    }
+                                    val index = books.indexOfFirst { bookKey(it.id) == firstBook?.key }
+                                    if (index >= 0) scroll.requestScrollToItem(HeaderCount + index)
                                 }
-                                val index = books.indexOfFirst { bookKey(it.id) == firstBook?.key }
-                                if (index >= 0) scroll.requestScrollToItem(HeaderCount + index)
+                                onAction(LibraryAction.Layout(layout))
                             }
-                            onAction(LibraryAction.Layout(layout))
-                        }
-                    }, onManageTags = {
-                        onAction(LibraryAction.CloseMenu)
-                        focus.clearFocus()
-                        onManageTags()
-                    })
+                        }, onManageTags = {
+                            onAction(LibraryAction.CloseMenu)
+                            focus.clearFocus()
+                            onManageTags()
+                        })
+                    }
                 }
                 if (books.isEmpty()) {
                     item(key = "library-empty", span = { GridItemSpan(maxLineSpan) }) {
@@ -319,7 +326,7 @@ private fun LibraryCard(
 @Composable
 private fun LibraryCover(book: LibraryBook, modifier: Modifier) {
     JournalCover(book.title, book.author, book.id.value, modifier,
-        painter = book.cover?.let { painterResource(it) })
+        painter = coverPainter(book.cover, book.coverKey))
 }
 
 @Composable
@@ -337,16 +344,21 @@ private fun BookDetails(book: LibraryBook, fixedLines: Boolean, modifier: Modifi
             minLines = if (fixedLines) 2 else 1, maxLines = if (regularScale) 2 else Int.MAX_VALUE,
             overflow = TextOverflow.Ellipsis)
         JournalStatus(book.status)
-        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("${book.reached} / ${book.pages}", style = JournalType.secondary, color = colors.textSecondary)
-            Text("${book.percent}%", style = JournalType.secondary, color = colors.textSecondary)
-        }
-        Box(Modifier.fillMaxWidth().height(Metric.progress).clip(JournalShape.capsule)
-            .background(colors.progressTrack).semantics {
-                progressBarRangeInfo = ProgressBarRangeInfo(book.progress, 0f..1f)
-                stateDescription = "Достигнутый рубеж ${book.percent}%"
-            }) {
-            Box(Modifier.fillMaxWidth(book.progress).fillMaxHeight().background(colors.accent))
+        val progress = book.progress
+        if (progress == null) {
+            Text(book.reachedProgress.label, style = JournalType.secondary, color = colors.textSecondary)
+        } else {
+            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("${book.reached} / ${book.pages}", style = JournalType.secondary, color = colors.textSecondary)
+                Text("${book.percent}%", style = JournalType.secondary, color = colors.textSecondary)
+            }
+            Box(Modifier.fillMaxWidth().height(Metric.progress).clip(JournalShape.capsule)
+                .background(colors.progressTrack).semantics {
+                    progressBarRangeInfo = ProgressBarRangeInfo(progress, 0f..1f)
+                    stateDescription = "Достигнутый рубеж ${book.percent}%"
+                }) {
+                Box(Modifier.fillMaxWidth(progress).fillMaxHeight().background(colors.accent))
+            }
         }
         Text(rating, Modifier.semantics {
             if (book.rating != null) contentDescription = "Оценка ${rating.removePrefix("☆ ")}"

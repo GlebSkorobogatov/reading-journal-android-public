@@ -4,6 +4,7 @@ import android.view.ViewConfiguration
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.gestures.FlingBehavior
@@ -13,6 +14,7 @@ import androidx.compose.foundation.gestures.ScrollableState
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -30,6 +32,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.ScrollAxisRange
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -45,6 +48,7 @@ import androidx.compose.ui.semantics.verticalScrollAxisRange
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
+import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.abs
@@ -58,18 +62,75 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import ru.gleb.readingjournal.ui.analytics.EntryUi
 import ru.gleb.readingjournal.ui.designsystem.*
+import ru.gleb.readingjournal.ui.forms.HistoricalDate
+import ru.gleb.readingjournal.ui.notes.*
+import ru.gleb.readingjournal.ui.overview.CycleId
 import ru.gleb.readingjournal.ui.overview.formatCount
 import ru.gleb.readingjournal.ui.overview.plural
 
 @Composable
-internal fun BookScreen(book: BookDetails, start: BookTab, onBack: () -> Unit, onInformation: () -> Unit) {
+internal fun BookScreen(
+    book: BookDetails,
+    start: BookTab,
+    onBack: () -> Unit,
+    onInformation: () -> Unit,
+    cycles: List<BookReadingCycle> = listOf(book.readingCycle()),
+    onRecord: ((CycleId) -> Unit)? = null,
+    onMap: ((CycleId) -> Unit)? = null,
+    onEditRecord: ((CycleId, Long) -> Unit)? = null,
+    onDeleteRecord: suspend (CycleId, Long) -> Boolean = { _, _ -> false },
+    onCycleAction: suspend (CycleId, ReadingCycleAction) -> Boolean = { _, _ -> false },
+    onCycleDates: suspend (CycleId, HistoricalDate, HistoricalDate, LocalDate) -> Boolean = { _, _, _, _ -> false },
+    notesActive: Boolean = true,
+    onEditNote: ((NoteTarget) -> Unit)? = null,
+    onDeleteNote: suspend (NoteTarget) -> Boolean = { false },
+    catalogOnly: Boolean = false,
+    cycleToday: () -> LocalDate = LocalDate::now,
+    statisticsEntries: List<EntryUi>? = null,
+) {
+    var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
+    val cycle = cycles.firstOrNull { it.id.value == selectedId } ?: cycles.firstOrNull()
+    val shownBook = if (cycle == null || cycle.id == book.cycleId && cycle.status == book.status) book else book.copy(
+        cycleId = cycle.id, cycleNumber = cycle.number,
+        status = cycle.status, progress = cycle.progress, history = cycle.history, confirmed = cycle.confirmed,
+    )
+    var choosingCycle by rememberSaveable { mutableStateOf(false) }
+    var statisticsCycleId by rememberSaveable { mutableStateOf<String?>(null) }
+    var choosingStatisticsCycle by rememberSaveable { mutableStateOf(false) }
+    val statisticsData = remember(book.id, book.title, cycles, statisticsCycleId, statisticsEntries) {
+        BookStatisticsUi(book.id, book.title, cycles, statisticsCycleId?.let(::CycleId), statisticsEntries)
+    }
+    var recordId by rememberSaveable(cycle?.id?.value) { mutableStateOf<Long?>(null) }
+    var editingDates by rememberSaveable { mutableStateOf(false) }
+    var pendingAction by rememberSaveable { mutableStateOf<ReadingCycleAction?>(null) }
+    val currentCycle = cycle != null && cycle.id == book.cycleId && cycle.status == book.status
+    val actions = ReadingCycleAction.entries.filter { action ->
+        cycle != null && action.requiredStatus == cycle.status && when (action) {
+            ReadingCycleAction.REVOKE -> catalogOnly && cycle.canRevoke && book.status == ReadingStatus.COMPLETE
+            ReadingCycleAction.START -> catalogOnly && currentCycle
+            else -> currentCycle
+        }
+    }
     val visit = rememberSaveable(stateSaver = BookVisitSaver) { mutableStateOf(BookVisit.start(start)) }
     // Save the settled tab via BookVisit, never a fractional PagerState offset.
     val pager = remember { PagerState(currentPage = visit.value.tab) { BookTab.entries.size } }
     val reading = rememberLazyListState()
     val statistics = rememberLazyListState()
     val notes = rememberLazyListState()
+    val notesFeed = rememberNotesFeedState()
+    val noteRows = remember(book.id, book.title, book.author, book.excerpts, cycles) {
+        noteRows(book.id, book.title, book.author, book.excerpts, cycles)
+    }
+    val visibleNotes = notesFeed.visible(noteRows)
+    RestoreNotesPosition(notesFeed, notes, visibleNotes, notesActive && visit.value.tab == BookTab.NOTES.ordinal)
+    val editNote: (NoteTarget) -> Unit = { target ->
+        if (onEditNote != null) {
+            notesFeed.rememberReturn(notes)
+            onEditNote(target)
+        }
+    }
     val lists = remember { listOf(reading, statistics, notes) }
     val readingHeader = rememberSaveable(saver = BookHeaderScroll.Saver) { BookHeaderScroll() }
     val statisticsHeader = rememberSaveable(saver = BookHeaderScroll.Saver) { BookHeaderScroll() }
@@ -96,6 +157,9 @@ internal fun BookScreen(book: BookDetails, start: BookTab, onBack: () -> Unit, o
             .filterNotNull().collect { motion.arrive(it) }
     }
     val chrome = motion.visible
+    val headerBook = if (visit.value.tab == BookTab.STATISTICS.ordinal) {
+        statisticsData.progressCycle?.let { book.copy(status = it.status, progress = it.statisticsProgress) } ?: book
+    } else shownBook
     val colors = LocalJournalColors.current
     BoxWithConstraints(Modifier.fillMaxSize().background(colors.background)
         .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical))
@@ -129,7 +193,7 @@ internal fun BookScreen(book: BookDetails, start: BookTab, onBack: () -> Unit, o
                     drawContent()
                 }) {
                 BookIslands(chrome.islands, onBack, onInformation)
-                BookHeader(book, chrome.header, budget, wideAndShort, stackProgress,
+                BookHeader(headerBook, chrome.header, budget, wideAndShort, stackProgress,
                     modifier = overflowActions, overflow = overflow)
                 BookTabs(position = { pager.currentPage + pager.currentPageOffsetFraction },
                     selected = pager.currentPage, onSelect = { pageScroll.select(it) })
@@ -138,10 +202,75 @@ internal fun BookScreen(book: BookDetails, start: BookTab, onBack: () -> Unit, o
                 Box(Modifier.fillMaxSize().focusProperties {
                     onEnter = { if (index != pager.currentPage) cancelFocusChange() }
                 }.focusGroup()) {
-                    BookTabContent(BookTab.entries[index], book, lists[index], motion)
+                    val controls: (@Composable () -> Unit)? = if (cycle != null && (catalogOnly || onRecord != null)) {
+                        {
+                            BookReadingControls(cycle, actions,
+                                showCycles = if (cycles.size > 1) ({ choosingCycle = true }) else null,
+                                onRecord = onRecord?.takeIf { currentCycle && cycle.status == ReadingStatus.READING }
+                                    ?.let { open -> { open(cycle.id) } }, onAction = { pendingAction = it },
+                                onDates = { editingDates = true },
+                                onMap = onMap?.let { open -> { open(cycle.id) } })
+                        }
+                    } else null
+                    Column(Modifier.fillMaxSize()) {
+                        val tab = BookTab.entries[index]
+                        if (tab == BookTab.NOTES && onEditNote != null) NoteCreationButtons(cycle, editNote)
+                        BookTabContent(tab, shownBook, lists[index], motion, controls, catalogOnly,
+                            statistics = {
+                                bookStatistics(statisticsData, onAll = { statisticsCycleId = null },
+                                    onOne = { choosingStatisticsCycle = true })
+                            },
+                            notes = {
+                                notesFeedItems(visibleNotes, notesFeed, notes, onEdit = { editNote(it.target) }) {
+                                    if (cycle != null) {
+                                        if (cycles.size > 1) JournalButton("Отзыв · ${cycle.label}", { choosingCycle = true },
+                                            Modifier.testTag("notes-cycle-picker"), kind = ButtonKind.TEXT)
+                                        else Text("Отзыв · ${cycle.label}", style = JournalType.secondary)
+                                    } else Text("Для отзыва нужен цикл чтения.", style = JournalType.secondary)
+                                }
+                            },
+                            onRecordDetails = if (onEditRecord == null) null else { id -> recordId = id })
+                    }
                 }
             }
         }
+    }
+    ConfirmNoteDeletion(noteRows, notesFeed) { onDeleteNote(it.target) }
+    if (choosingStatisticsCycle) {
+        val selected = statisticsData.selected ?: cycles.firstOrNull()
+        if (selected != null) BookCyclePicker(cycles, selected, onSelect = { next ->
+            statisticsCycleId = next.id.value
+            choosingStatisticsCycle = false
+        }, onDismiss = { choosingStatisticsCycle = false })
+    }
+    if (cycle != null) {
+        if (choosingCycle) BookCyclePicker(cycles, cycle, onSelect = { next ->
+            choosingCycle = false
+            if (next.id != cycle.id) {
+                selectedId = next.id.value.takeUnless { next.id == book.cycleId }
+                reading.requestScrollToItem(0)
+            }
+        }, onDismiss = { choosingCycle = false })
+        pendingAction?.let { action ->
+            ConfirmCycleAction(action, book, onDismiss = { pendingAction = null },
+                onConfirm = {
+                    val applied = onCycleAction(cycle.id, action)
+                    if (applied && action == ReadingCycleAction.REREAD) selectedId = null
+                    applied
+                })
+        }
+        if (onEditRecord != null) cycle.history.find { it.id == recordId }?.let { entry ->
+            ReadingRecordDetails(entry, book.unknownContribution, onClose = { recordId = null }, onEdit = {
+                recordId = null
+                onEditRecord(cycle.id, entry.id)
+            }, onDelete = {
+                val deleted = onDeleteRecord(cycle.id, entry.id)
+                if (deleted) recordId = null
+                deleted
+            })
+        }
+        if (editingDates) BookCycleDateEditor(cycle, onDismiss = { editingDates = false }, today = cycleToday,
+            onSave = { begin, end, today -> onCycleDates(cycle.id, begin, end, today) })
     }
 }
 
@@ -158,10 +287,12 @@ internal fun BookPager(pager: PagerState, modifier: Modifier = Modifier,
         key = { BookTab.entries[it].name }) { page(it) }
 }
 
-private val demoDate = DateTimeFormatter.ofPattern("d MMMM uuuu", Locale.forLanguageTag("ru-RU"))
+private val historyDate = DateTimeFormatter.ofPattern("d MMMM uuuu", Locale.forLanguageTag("ru-RU"))
 
 @Composable
-private fun BookTabContent(tab: BookTab, book: BookDetails, list: LazyListState, motion: BookScrollCoordinator) {
+private fun BookTabContent(tab: BookTab, book: BookDetails, list: LazyListState, motion: BookScrollCoordinator,
+    controls: (@Composable () -> Unit)?, catalogOnly: Boolean, statistics: LazyListScope.() -> Unit,
+    notes: LazyListScope.() -> Unit, onRecordDetails: ((Long) -> Unit)?) {
     LazyColumn(Modifier.fillMaxSize().testTag("book-content-${tab.name.lowercase()}").semantics {
         // The book owns pointer drags. Keep the lazy container's non-touch scroll actions.
         scrollToIndex { index ->
@@ -174,36 +305,31 @@ private fun BookTabContent(tab: BookTab, book: BookDetails, list: LazyListState,
         contentPadding = PaddingValues(Space.lg), verticalArrangement = Arrangement.spacedBy(Space.md)) {
         when (tab) {
             BookTab.READING -> {
-                if (book.history.isEmpty()) item("empty") { JournalEmpty("Записей чтения пока нет", "Демонстрационная вкладка") }
-                else {
-                    item("reading-heading") { TabHeading("Демонстрационная история") }
-                    items(book.history, key = { it.date.toEpochDay() }) { entry ->
-                        BookHistoryCard(entry)
+                if (controls != null) item("cycle-controls") { controls() }
+                if (catalogOnly) item("confirmed") {
+                    Text(book.confirmed.value?.let { "Подтверждено страниц · ${formatCount(it)}" }
+                        ?: "Сведения о страницах неизвестны", style = JournalType.body)
+                }
+                if (book.history.isEmpty()) item("empty") {
+                    when {
+                        book.confirmed.value == null -> Text(book.confirmed.explanation.orEmpty(), style = JournalType.secondary)
+                        else -> Text("Записей чтения пока нет", style = JournalType.secondary)
+                    }
+                } else {
+                    item("reading-heading") { TabHeading(book.historyTitle) }
+                    if (book.confirmed.value == null) item("history-explanation") {
+                        Text(book.confirmed.explanation.orEmpty(), style = JournalType.secondary)
+                    }
+                    val history = book.history.sortedByDescending { it.date }
+                    items(history.size, key = { index -> "${book.cycleId.value}-entry-${history[index].id}" }) { index ->
+                        val entry = history[index]
+                        BookHistoryCard(entry, showContribution = book.confirmed.value != null,
+                            onDetails = onRecordDetails?.let { open -> { open(entry.id) } })
                     }
                 }
             }
-            BookTab.STATISTICS -> {
-                item("statistics-heading") { TabHeading("Демонстрационные показатели") }
-                item("reach") { BookSample("Достигнутый рубеж", book.progress.label) }
-                item("confirmed") {
-                    val count = book.confirmed.value
-                    val value = when {
-                        count == null -> "—"
-                        book.confirmed.explanation != null -> "Не менее ${formatCount(count)} стр."
-                        else -> "${formatCount(count)} стр."
-                    }
-                    BookSample("Подтверждённые страницы", listOfNotNull(value, book.confirmed.explanation).joinToString("\n"))
-                }
-                item("activity") { BookSample("Дни чтения", book.history.size.toString()) }
-                item("entries") { BookSample("Записи чтения", book.history.size.toString()) }
-            }
-            BookTab.NOTES -> {
-                if (book.excerpts.isEmpty()) item("empty") { JournalEmpty("Записей пока нет", "Демонстрационная вкладка") }
-                else {
-                    item("notes-heading") { TabHeading("Демонстрационные записи") }
-                    items(book.excerpts, key = { it.id }) { BookSample(it.kind, it.text) }
-                }
-            }
+            BookTab.STATISTICS -> statistics()
+            BookTab.NOTES -> notes()
         }
     }
 }
@@ -214,14 +340,25 @@ private fun TabHeading(text: String) {
 }
 
 @Composable
-internal fun BookHistoryCard(entry: BookReadingSample) {
+internal fun BookHistoryCard(
+    entry: BookReadingSample,
+    showContribution: Boolean = true,
+    onDetails: (() -> Unit)? = null,
+) {
     val colors = LocalJournalColors.current
-    val count = "+${formatCount(entry.pageCount)}"
-    val pages = "Страницы ${entry.range.first}–${entry.range.last}"
-    val countStyle = JournalType.card.copy(fontWeight = JournalType.number.fontWeight)
-    val measure = rememberTextMeasurer()
-    JournalCard(Modifier.fillMaxWidth().testTag("book-history-${entry.date}")) {
-        Text(entry.date.format(demoDate), style = JournalType.card)
+    val pages = "Страницы ${entry.range.recordLabel()}"
+    val action = if (onDetails == null) Modifier
+        else Modifier.clickable(onClickLabel = "Детали записи", role = Role.Button, onClick = onDetails)
+    JournalCard(Modifier.fillMaxWidth().testTag("book-history-${entry.date}").then(action)) {
+        Text(entry.date.format(historyDate), style = JournalType.card)
+        val contribution = entry.pageCount
+        if (!showContribution || contribution == null) {
+            Text(pages, style = JournalType.secondary, color = colors.textSecondary)
+            return@JournalCard
+        }
+        val count = "+${formatCount(contribution)}"
+        val countStyle = JournalType.card.copy(fontWeight = JournalType.number.fontWeight)
+        val measure = rememberTextMeasurer()
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val countWidth = with(LocalDensity.current) { measure.measure(count, style = countStyle).size.width.toDp() }
             val rangeLabel: @Composable (Modifier) -> Unit = {
@@ -229,8 +366,8 @@ internal fun BookHistoryCard(entry: BookReadingSample) {
             }
             val confirmation: @Composable (Modifier) -> Unit = {
                 Text(count, it.testTag("book-history-confirmed").clearAndSetSemantics {
-                    val unit = plural(entry.pageCount, "страница", "страницы", "страниц")
-                    contentDescription = "Подтверждено ${formatCount(entry.pageCount)} $unit"
+                    val unit = plural(contribution, "страница", "страницы", "страниц")
+                    contentDescription = "Подтверждено ${formatCount(contribution)} $unit"
                 }, style = countStyle, color = colors.accent)
             }
             if (countWidth <= maxWidth * .45f) {
@@ -245,14 +382,6 @@ internal fun BookHistoryCard(entry: BookReadingSample) {
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun BookSample(title: String, description: String, modifier: Modifier = Modifier) {
-    JournalCard(modifier.fillMaxWidth()) {
-        Text(title, style = JournalType.card)
-        Text(description, style = JournalType.secondary, color = LocalJournalColors.current.textSecondary)
     }
 }
 

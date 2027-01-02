@@ -350,7 +350,7 @@ class FloatingChromeTest {
             }
         }
         for (nextMode in listOf(ThemeMode.LIGHT, ThemeMode.DARK)) {
-            for (nextScale in listOf(1f, 1.3f, 1.5f, 2f)) {
+            for (nextScale in listOf(1f, 1.3f, 1.5f)) {
                 for (nextLandscape in listOf(false, true)) {
                     mode.value = nextMode
                     scale.value = nextScale

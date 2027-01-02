@@ -1,5 +1,8 @@
 plugins {
+    alias(libs.plugins.ksp)
+    alias(libs.plugins.room)
     alias(libs.plugins.android.application)
+    alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.kotlin.compose)
 }
 val sourceSha = providers.exec {
@@ -11,16 +14,19 @@ val sourceSha = providers.exec {
 }
 
 android {
+    // The old UI scenarios and their preview data are available only to tests.
+    sourceSets.getByName("test").kotlin.directories.add("src/testSupport/java")
+    sourceSets.getByName("androidTest").kotlin.directories.add("src/testSupport/java")
     namespace = "ru.gleb.readingjournal"
     compileSdk {
         version = release(37) { minorApiLevel = 1 }
     }
     defaultConfig {
         applicationId = "ru.gleb.readingjournal"
-        minSdk = 26
+        minSdk = 34
         targetSdk = 37
-        versionCode = 14
-        versionName = "0.4.4-book-details"
+        versionCode = 17
+        versionName = "1.0.0"
         buildConfigField("String", "SOURCE_SHA", "\"${sourceSha.get()}\"")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -35,7 +41,12 @@ android {
     }
     packaging { resources.excludes += "/META-INF/{AL2.0,LGPL2.1}" }
 }
+room { schemaDirectory("$projectDir/schemas") }
+
 dependencies {
+    implementation(libs.serialization.json)
+    implementation(libs.room.runtime)
+    ksp(libs.room.compiler)
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)
     implementation(libs.compose.material)

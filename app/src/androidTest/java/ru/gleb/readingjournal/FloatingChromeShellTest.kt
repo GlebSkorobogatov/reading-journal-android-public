@@ -23,8 +23,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Rule
 import org.junit.Test
-import ru.gleb.readingjournal.app.MainActivity
-import ru.gleb.readingjournal.app.ShellViewModel
+import ru.gleb.readingjournal.testing.FixtureActivity
+import ru.gleb.readingjournal.app.FixtureShellViewModel
 import ru.gleb.readingjournal.app.ThemeMode
 import ru.gleb.readingjournal.demo.DemoAction
 import ru.gleb.readingjournal.demo.DemoScenario
@@ -34,14 +34,15 @@ import ru.gleb.readingjournal.ui.designsystem.LightColors
 import kotlin.math.roundToInt
 
 class FloatingChromeShellTest {
-    @get:Rule val rule = createAndroidComposeRule<MainActivity>()
+    init { FixtureActivity.render = { ru.gleb.readingjournal.app.JournalApp() } }
+    @get:Rule val rule = createAndroidComposeRule<FixtureActivity>()
     private val tab = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)
 
     @Test fun navigationIconsAreCenteredAt28DpAndTintEverySelectionInBothThemes() {
         val labels = listOf("Читаю сейчас", "Статистика", "Библиотека")
         val tabs = labels.map { rule.onNode(tab and hasContentDescription(it)) }
         for ((mode, palette) in listOf(ThemeMode.LIGHT to LightColors, ThemeMode.DARK to DarkColors)) {
-            rule.runOnIdle { ViewModelProvider(rule.activity)[ShellViewModel::class.java].selectTheme(mode) }
+            rule.runOnIdle { ViewModelProvider(rule.activity)[FixtureShellViewModel::class.java].selectTheme(mode) }
             for ((selected, target) in tabs.withIndex()) {
                 // Measure the resting tint. Touch input starts a native ripple whose fade can
                 // still be drawn over the icon after Compose has finished the tab transition.
@@ -162,7 +163,7 @@ class FloatingChromeShellTest {
         }
         for ((mode, name) in listOf(ThemeMode.LIGHT to "light", ThemeMode.DARK to "dark")) {
             rule.runOnIdle {
-                ViewModelProvider(rule.activity)[ShellViewModel::class.java].selectTheme(mode)
+                ViewModelProvider(rule.activity)[FixtureShellViewModel::class.java].selectTheme(mode)
             }
             rule.onNodeWithTag("reading-subtitle").assertIsDisplayed()
             shot("overlay-$name-visible")

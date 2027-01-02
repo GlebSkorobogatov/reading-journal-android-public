@@ -12,7 +12,7 @@ enum class ThemeMode(val label: String) {
     }
 }
 data class ShellState(val theme: ThemeMode = ThemeMode.SYSTEM)
-class ShellViewModel(private val saved: SavedStateHandle) : ViewModel() {
+open class ShellViewModel(private val saved: SavedStateHandle) : ViewModel() {
     private val mutableState = MutableStateFlow(ShellState())
     val state = mutableState.asStateFlow()
     fun selectTheme(theme: ThemeMode) { mutableState.value = mutableState.value.copy(theme = theme) }

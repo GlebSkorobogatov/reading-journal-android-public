@@ -40,7 +40,7 @@ class ReadingDemoTest {
         val saved = SavedStateHandle()
         val model = ReadingDemoViewModel(saved)
         val initial = model.state.value.statistics
-        val pages = mutableListOf<Int?>()
+        val pages = mutableListOf<Long?>()
         model.onAction(DemoAction.StepPeriod(Direction.PREVIOUS))
         model.onAction(DemoAction.StepPeriod(Direction.PREVIOUS))
         for (period in Period.entries) {
@@ -51,7 +51,7 @@ class ReadingDemoTest {
             pages += now.snapshot.pages.value
             model.onAction(DemoAction.StepPeriod(Direction.NEXT))
         }
-        assertEquals(listOf(21, 89, 320, 980, 1595, 1795), pages)
+        assertEquals(listOf(21L, 89L, 320L, 980L, 1595L, 1795L), pages)
         assertEquals(Period.ALL, ReadingDemoViewModel(saved).state.value.statistics.period)
     }
 
@@ -62,13 +62,13 @@ class ReadingDemoTest {
         assertEquals(168, atlas.confirmedPages.value)
         model.onAction(DemoAction.SelectScenario(DemoScenario.EMPTY))
         assertTrue(model.state.value.reading.books.isEmpty())
-        assertEquals(0, model.state.value.statistics.snapshot.pages.value)
+        assertEquals(0L, model.state.value.statistics.snapshot.pages.value)
         model.onAction(DemoAction.SelectScenario(DemoScenario.HISTORICAL))
         repeat(4) { model.onAction(DemoAction.StepPeriod(Direction.NEXT)) }
         val historical = model.state.value.statistics.snapshot
         assertNull(historical.pages.value)
         assertTrue(!historical.pages.explanation.isNullOrBlank())
-        assertEquals(2, historical.completedCycles.value)
+        assertEquals(2L, historical.completedCycles.value)
     }
 
     @Test fun coverInitialUsesTheFirstUnicodeLetterAndSafeFallback() {

@@ -1,5 +1,7 @@
 package ru.gleb.readingjournal.app
 
+import androidx.compose.foundation.background
+import ru.gleb.readingjournal.ui.forms.*
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -25,7 +27,6 @@ import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -38,21 +39,11 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.*
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
-import androidx.navigation.NavType
-import androidx.navigation.navArgument
 import android.net.Uri
 import androidx.navigation.compose.*
-import ru.gleb.readingjournal.BuildConfig
-import ru.gleb.readingjournal.demo.ComponentCatalog
-import ru.gleb.readingjournal.demo.DemoAction
-import ru.gleb.readingjournal.demo.DemoScenario
-import ru.gleb.readingjournal.demo.ReadingDemoUi
-import ru.gleb.readingjournal.demo.ReadingDemoViewModel
 import ru.gleb.readingjournal.ui.book.*
 import ru.gleb.readingjournal.ui.overview.*
 import ru.gleb.readingjournal.ui.library.*
@@ -68,125 +59,27 @@ private enum class RootTab(val route: String, val title: String) {
 }
 
 private val tabTitles = RootTab.entries.map { it.title }
-private const val RootRoute = "Root"
-private const val SettingsRoute = "Настройки"
+internal const val RootRoute = "Root"
+internal const val SettingsRoute = "Настройки"
 private const val SettingsUnderlayRoute = "SettingsUnderlay"
-private const val RecordRoute = "RecordReading/{bookId}/{cycleId}"
-
-@Composable
-fun JournalApp(model: ShellViewModel = viewModel(), demo: ReadingDemoViewModel = viewModel(),
-    nav: NavHostController = rememberNavController()) {
-    val state = model.state.collectAsStateWithLifecycle()
-    val overview = demo.state.collectAsStateWithLifecycle()
-    val libraryModel: LibraryViewModel = viewModel()
-    val library = libraryModel.state.collectAsStateWithLifecycle()
-    JournalTheme(state.value.theme) {
-        val dark = LocalJournalDark.current
-        val activity = LocalActivity.current as? androidx.activity.ComponentActivity
-        SideEffect {
-            activity?.enableEdgeToEdge(
-                statusBarStyle = if (dark) SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
-                    else SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT),
-                navigationBarStyle = if (dark) SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
-                    else SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT))
-        }
-        JournalShell(state, model::selectTheme, overview, demo::onAction, library, libraryModel::onAction, model, nav)
-    }
-}
-@Composable
-private fun JournalShell(
-    state: State<ShellState>,
-    onTheme: (ThemeMode) -> Unit,
-    overview: State<ReadingDemoUi>,
-    onDemoAction: (DemoAction) -> Unit,
-    library: State<LibraryState>,
-    onLibraryAction: (LibraryAction) -> Unit,
-    shell: ShellViewModel,
-    nav: NavHostController,
-) {
-    Surface(Modifier.fillMaxSize().testTag("theme-${LocalJournalDark.current}"), color = LocalJournalColors.current.background) {
-        NavHost(nav, RootRoute, Modifier.fillMaxSize()
-            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)).clipToBounds(),
-            enterTransition = { fadeIn(tween(Motion.transition)) },
-            exitTransition = { fadeOut(tween(Motion.transition)) },
-            predictivePopEnterTransition = { _ -> fadeIn(tween(Motion.transition)) },
-            predictivePopExitTransition = { _ -> fadeOut(tween(Motion.transition)) },
-        ) {
-            composable(RootRoute) {
-                val settingsNav = rememberNavController()
-                val settingsEntry by settingsNav.currentBackStackEntryAsState()
-                val settingsRoute = settingsEntry?.destination?.route
-                val settingsOpen = settingsRoute != null && settingsRoute != SettingsUnderlayRoute
-                val focusManager = LocalFocusManager.current
-                LaunchedEffect(settingsOpen) { if (settingsOpen) focusManager.clearFocus(force = true) }
-
-                // Keep the already laid out pager under Settings. Rebuilding it during pop
-                // can consume the slide's frames. The opaque sheet moves over it in either direction.
-                Box(Modifier.fillMaxSize()) {
-                    val underlay = if (settingsOpen) Modifier.clearAndSetSemantics {
-                        hideFromAccessibility()
-                    } else Modifier
-                    Box(Modifier.fillMaxSize().then(underlay).focusProperties {
-                        onEnter = { if (settingsOpen) cancelFocusChange() }
-                    }.focusGroup()) {
-                        RootPager(nav, overview, onDemoAction, library, onLibraryAction, shell, active = !settingsOpen,
-                            onOpenSettings = { settingsNav.navigate(SettingsRoute) { launchSingleTop = true } })
-                    }
-                    SettingsNavigation(settingsNav, state, onTheme, overview, onDemoAction, library, onLibraryAction)
-                }
-            }
-            StatisticsDestination.entries.forEach { destination -> composable(destination.route) {
-                ShellPage(destination.title, onAction = { nav.popBackStack() }) {
-                    val context = when (destination) {
-                        StatisticsDestination.DYNAMICS, StatisticsDestination.RECORDS ->
-                            "Период обзора: ${overview.value.statistics.period.label}"
-                        else -> null
-                    }
-                    FuturePage("Экран в разработке", context)
-                }
-            } }
-            bookDestinations(nav) { bookId -> findBookDetails(bookId, library.value.books, overview.value.reading.books) }
-            composable("AddBook") {
-                ShellPage("Добавить книгу", onAction = { nav.popBackStack() }) {
-                    FuturePage("Форма добавления · UI-05")
-                }
-            }
-            composable("ManageTags") {
-                ShellPage("Управление тегами", onAction = { nav.popBackStack() }) {
-                    FuturePage("Управление тегами · UI-06")
-                }
-            }
-            composable(RecordRoute, arguments = listOf(
-                navArgument("bookId") { type = NavType.StringType },
-                navArgument("cycleId") { type = NavType.StringType }
-            )) { page ->
-                val bookId = BookId(requireNotNull(page.arguments?.getString("bookId")))
-                val cycleId = CycleId(requireNotNull(page.arguments?.getString("cycleId")))
-                val book = overview.value.reading.books.firstOrNull { it.id == bookId && it.cycleId == cycleId }
-                ShellPage("Записать чтение", onAction = { nav.popBackStack() }) {
-                    Box(Modifier.fillMaxSize().testTag("record-destination-${bookId.value}-${cycleId.value}")) {
-                        FuturePage(book?.title ?: "Цикл недоступен", book?.author)
-                    }
-                }
-            }
-        }
-    }
-}
+internal const val ReadingCompletionRoute = "ReadingCompletion/{bookId}/{cycleId}"
 
 internal sealed interface BookDestination { val bookId: BookId }
 internal data class BookReading(override val bookId: BookId) : BookDestination
 internal data class BookStatistics(override val bookId: BookId) : BookDestination
+internal data class EditBook(override val bookId: BookId) : BookDestination
 internal data class BookInformation(override val bookId: BookId) : BookDestination
 
-private const val BookReadingPath = "Book"
-private const val BookStatisticsPath = "BookStatistics"
-private const val BookInformationPath = "BookInformation"
+internal const val BookReadingPath = "Book"
+internal const val BookStatisticsPath = "BookStatistics"
+internal const val BookInformationPath = "BookInformation"
 
 internal fun NavHostController.openBook(destination: BookDestination) {
     val route = when (destination) {
         is BookReading -> BookReadingPath
         is BookStatistics -> BookStatisticsPath
         is BookInformation -> BookInformationPath
+        is EditBook -> EditBookPath
     }
     val id = destination.bookId.value
     val current = currentBackStackEntry
@@ -197,119 +90,9 @@ internal fun NavHostController.openBook(destination: BookDestination) {
     navigate("$route/${Uri.encode(id)}")
 }
 
-private fun NavGraphBuilder.bookDestinations(nav: NavHostController, findBook: (BookId) -> BookDetails?) {
-    val arguments = listOf(navArgument("bookId") { type = NavType.StringType })
-    for ((route, tab) in listOf(BookReadingPath to BookTab.READING, BookStatisticsPath to BookTab.STATISTICS)) {
-        composable("$route/{bookId}", arguments = arguments) { page ->
-            val id = page.arguments?.getString("bookId")?.let(::BookId)
-            val book = id?.let(findBook)
-            if (book != null) {
-                BookScreen(book, tab, onBack = { nav.popBackStack() },
-                    onInformation = { nav.openBook(BookInformation(book.id)) })
-            } else {
-                UnavailableBook(nav, page)
-            }
-        }
-    }
-    composable("$BookInformationPath/{bookId}", arguments = arguments) { page ->
-        val book = page.arguments?.getString("bookId")?.let(::BookId)?.let(findBook)
-        if (book != null) {
-            ShellPage("Информация о книге", onAction = { nav.popBackStack() }) {
-                FuturePage(book.title, "${book.author}\nСведения и редактирование · UI-05")
-            }
-        } else {
-            UnavailableBook(nav, page)
-        }
-    }
-}
-
 @Composable
-private fun UnavailableBook(nav: NavHostController, page: NavBackStackEntry) {
+internal fun UnavailableBook(nav: NavHostController, page: NavBackStackEntry) {
     LaunchedEffect(page) { if (nav.currentBackStackEntry == page) nav.popBackStack() }
-}
-
-@Composable
-private fun SettingsNavigation(
-    nav: androidx.navigation.NavHostController,
-    state: State<ShellState>,
-    onTheme: (ThemeMode) -> Unit,
-    overview: State<ReadingDemoUi>,
-    onDemoAction: (DemoAction) -> Unit,
-    library: State<LibraryState>,
-    onLibraryAction: (LibraryAction) -> Unit,
-) {
-    NavHost(nav, SettingsUnderlayRoute, Modifier.fillMaxSize().clipToBounds(),
-        enterTransition = {
-            if (targetState.destination.route == SettingsRoute) slideInHorizontally(tween(Motion.transition)) { it }
-            else fadeIn(tween(Motion.transition))
-        },
-        exitTransition = {
-            if (targetState.destination.route == SettingsRoute) ExitTransition.None else fadeOut(tween(Motion.transition))
-        },
-        popEnterTransition = {
-            if (isSettingsReturn()) EnterTransition.None else fadeIn(tween(Motion.transition))
-        },
-        popExitTransition = {
-            if (isSettingsReturn()) slideOutHorizontally(tween(Motion.transition)) { it }
-            else fadeOut(tween(Motion.transition))
-        },
-        predictivePopEnterTransition = { _ ->
-            if (isSettingsReturn()) EnterTransition.None else fadeIn(tween(Motion.transition))
-        },
-        predictivePopExitTransition = { edge ->
-            if (isSettingsReturn()) slideOutHorizontally(tween(Motion.transition, easing = LinearEasing)) {
-                if (edge == BackEventCompat.EDGE_LEFT) it else -it
-            } else fadeOut(tween(Motion.transition))
-        },
-    ) {
-        composable(SettingsUnderlayRoute) { Box(Modifier.fillMaxSize()) }
-        composable(SettingsRoute) {
-            ShellPage(SettingsRoute, onAction = { nav.popBackStack() }) {
-                val chrome = LocalChromeObstruction.current
-                Column(Modifier.chromeScroll().fillMaxSize().testTag("settings-content").verticalScroll(rememberScrollState())
-                    .padding(start = Space.lg, end = Space.lg, bottom = chrome.bottom + Space.lg,
-                        top = chrome.top + Space.lg),
-                    verticalArrangement = Arrangement.spacedBy(Space.lg)) {
-                    Text("Демонстрационные настройки UI-01. Выбор темы не сохраняется после завершения процесса.")
-                    Text("Тема", Modifier.semantics { heading() }, style = JournalType.section)
-                    ThemeMode.entries.forEach { mode ->
-                        JournalChip(mode.label, state.value.theme == mode, { onTheme(mode) }, Modifier.fillMaxWidth())
-                    }
-                    if (BuildConfig.DEBUG) {
-                        JournalButton("Каталог компонентов · debug", {
-                            nav.navigate("Компоненты") { launchSingleTop = true }
-                        })
-                        JournalButton("Наборы демонстрации · debug", {
-                            nav.navigate("DemoScenarios") { launchSingleTop = true }
-                        })
-                    }
-                }
-            }
-        }
-        if (BuildConfig.DEBUG) {
-            composable("Компоненты") {
-                ShellPage("Компоненты", onAction = { nav.popBackStack() }) { ComponentCatalog() }
-            }
-            composable("DemoScenarios") {
-                ShellPage("Наборы демонстрации", onAction = { nav.popBackStack() }) {
-                    val chrome = LocalChromeObstruction.current
-                    Column(Modifier.chromeScroll().fillMaxSize().verticalScroll(rememberScrollState())
-                        .padding(start = Space.lg, end = Space.lg, bottom = chrome.bottom + Space.lg,
-                            top = chrome.top + Space.lg),
-                        verticalArrangement = Arrangement.spacedBy(Space.md)) {
-                        DemoScenario.entries.forEach { scenario ->
-                            JournalChip(scenario.title, overview.value.scenario == scenario,
-                                { onDemoAction(DemoAction.SelectScenario(scenario)) }, Modifier.fillMaxWidth())
-                        }
-                        LibraryScenario.entries.forEach { scenario ->
-                            JournalChip(scenario.label, library.value.scenario == scenario,
-                                { onLibraryAction(LibraryAction.Scenario(scenario)) }, Modifier.fillMaxWidth())
-                        }
-                    }
-                }
-            }
-        }
-    }
 }
 
 private fun AnimatedContentTransitionScope<NavBackStackEntry>.isSettingsReturn() =
@@ -328,8 +111,10 @@ private fun AnimatedContentTransitionScope<NavBackStackEntry>.isSettingsReturn()
 @Composable
 private fun RootPager(
     nav: androidx.navigation.NavHostController,
-    overview: State<ReadingDemoUi>,
-    onDemoAction: (DemoAction) -> Unit,
+    readingState: CurrentlyReadingUi,
+    statistics: StatisticsUi,
+    onStepPeriod: (Direction) -> Unit,
+    onPin: (BookId, Direction?) -> Unit,
     library: State<LibraryState>,
     onLibraryAction: (LibraryAction) -> Unit,
     shell: ShellViewModel,
@@ -437,23 +222,22 @@ private fun RootPager(
             }.focusGroup()) {
                 when (RootTab.entries[page]) {
                     RootTab.READING -> CurrentlyReading(
-                        overview.value.reading, readingScroll,
+                        readingState, readingScroll,
                         onOpenBook = { bookId -> nav.openBook(BookReading(bookId)) },
-                        onRecord = { bookId, cycleId ->
-                            nav.navigate(recordPath(bookId, cycleId)) { launchSingleTop = true }
-                        },
-                        onTogglePin = { onDemoAction(DemoAction.TogglePin(it)) },
-                        onMovePin = { bookId, direction -> onDemoAction(DemoAction.MovePin(bookId, direction)) },
+                        onRecord = { bookId, cycleId -> nav.openReadingRecord(bookId, cycleId) },
+                        onTogglePin = { onPin(it, null) },
+                        onMovePin = { bookId, direction -> onPin(bookId, direction) },
                     )
                     RootTab.STATISTICS -> StatisticsOverview(
-                        overview.value.statistics, statisticsScroll,
-                        onStepPeriod = { onDemoAction(DemoAction.StepPeriod(it)) },
+                        statistics, statisticsScroll,
+                        onStepPeriod = onStepPeriod,
                         onOpen = { nav.navigate(it.route) { launchSingleTop = true } },
                     )
                     RootTab.LIBRARY -> LibraryScreen(
                         library.value, libraryScroll, onLibraryAction,
                         onOpenBook = { id -> nav.openBook(BookReading(id)) },
-                        onAdd = { nav.navigate("AddBook") { launchSingleTop = true } },
+                        onSearchNotes = { nav.navigate(LibraryNotesRoute) { launchSingleTop = true } },
+                        onAdd = { nav.navigate(AddBookPath) { launchSingleTop = true } },
                         onManageTags = { nav.navigate("ManageTags") { launchSingleTop = true } },
                     )
                 }
@@ -464,35 +248,12 @@ private fun RootPager(
 
 /** Destination-owned chrome keeps outgoing Settings full-size throughout a pop. */
 @Composable
-private fun ShellPage(title: String, onAction: () -> Unit, onTab: ((String) -> Unit)? = null,
+internal fun ShellPage(title: String, onAction: () -> Unit, onTab: ((String) -> Unit)? = null,
     selection: Float? = null, settledTab: String? = null, content: @Composable () -> Unit) {
     JournalChrome(title, actionLabel = if (onTab != null) "Настройки" else "Назад", onAction = onAction,
         tabs = if (onTab != null) tabTitles else null, selectedTab = title, onTab = { onTab?.invoke(it) },
         autoHide = !systemTouchExplorationEnabled(), selection = selection, settledTab = settledTab,
         content = content)
-}
-
-
-private fun recordPath(bookId: BookId, cycleId: CycleId) =
-    "RecordReading/${Uri.encode(bookId.value)}/${Uri.encode(cycleId.value)}"
-
-@Composable
-private fun FuturePage(title: String, context: String? = null) {
-    val chrome = LocalChromeObstruction.current
-    BoxWithConstraints(Modifier.fillMaxSize().padding(top = chrome.top, bottom = chrome.bottom)
-        .testTag("placeholder-viewport")) {
-        val viewportHeight = maxHeight
-        Column(Modifier.chromeScroll().fillMaxWidth().verticalScroll(rememberScrollState())
-            .heightIn(min = viewportHeight).padding(Space.lg),
-            verticalArrangement = Arrangement.Center,
-            horizontalAlignment = Alignment.CenterHorizontally) {
-            val explanation = listOfNotNull(
-                context, "Демонстрационная заглушка. Полноценный экран ещё не реализован."
-            ).joinToString("\n\n")
-            JournalEmpty(title, explanation,
-                Modifier.fillMaxWidth().testTag("placeholder-content"), centered = true)
-        }
-    }
 }
 
 /**
@@ -520,3 +281,95 @@ internal fun rootPageCommittedByGesture(
     settledPage: Int,
     chosenPage: Int,
 ): Int = if (epochAtDragStart == epochNow) settledPage else chosenPage
+
+@Composable
+internal fun JournalBars() {
+    val dark = LocalJournalDark.current
+    val activity = LocalActivity.current as? androidx.activity.ComponentActivity
+    SideEffect {
+        activity?.enableEdgeToEdge(
+            statusBarStyle = if (dark) SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+                else SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT),
+            navigationBarStyle = if (dark) SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+                else SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT))
+    }
+}
+
+
+@Composable
+internal fun JournalRoots(
+    nav: NavHostController,
+    reading: CurrentlyReadingUi,
+    statistics: StatisticsUi,
+    onStepPeriod: (Direction) -> Unit,
+    onPin: (BookId, Direction?) -> Unit,
+    library: State<LibraryState>,
+    onLibraryAction: (LibraryAction) -> Unit,
+    shell: ShellViewModel,
+    settings: @Composable (NavHostController) -> Unit,
+) {
+    val settingsNav = rememberNavController()
+    val settingsEntry by settingsNav.currentBackStackEntryAsState()
+    val settingsRoute = settingsEntry?.destination?.route
+    val settingsOpen = settingsRoute != null && settingsRoute != SettingsUnderlayRoute
+    val focusManager = LocalFocusManager.current
+    LaunchedEffect(settingsOpen) { if (settingsOpen) focusManager.clearFocus(force = true) }
+
+    // Keep the already laid out pager under Settings. Rebuilding it during pop
+    // can consume the slide's frames. The opaque sheet moves over it in either direction.
+    Box(Modifier.fillMaxSize()) {
+        val underlay = if (settingsOpen) Modifier.clearAndSetSemantics {
+            hideFromAccessibility()
+        } else Modifier
+        Box(Modifier.fillMaxSize().then(underlay).focusProperties {
+            onEnter = { if (settingsOpen) cancelFocusChange() }
+        }.focusGroup()) {
+            RootPager(nav, reading, statistics, onStepPeriod, onPin, library, onLibraryAction, shell, active = !settingsOpen,
+                onOpenSettings = { settingsNav.navigate(SettingsRoute) { launchSingleTop = true } })
+        }
+        settings(settingsNav)
+    }
+}
+
+@Composable
+internal fun SettingsHost(nav: NavHostController, destinations: NavGraphBuilder.() -> Unit) {
+    NavHost(nav, SettingsUnderlayRoute, Modifier.fillMaxSize().clipToBounds(),
+        enterTransition = {
+            if (targetState.destination.route == SettingsRoute) slideInHorizontally(tween(Motion.transition)) { it }
+            else fadeIn(tween(Motion.transition))
+        },
+        exitTransition = {
+            if (targetState.destination.route == SettingsRoute) ExitTransition.None else fadeOut(tween(Motion.transition))
+        },
+        popEnterTransition = {
+            if (isSettingsReturn()) EnterTransition.None else fadeIn(tween(Motion.transition))
+        },
+        popExitTransition = {
+            if (isSettingsReturn()) slideOutHorizontally(tween(Motion.transition)) { it }
+            else fadeOut(tween(Motion.transition))
+        },
+        predictivePopEnterTransition = { _ ->
+            if (isSettingsReturn()) EnterTransition.None else fadeIn(tween(Motion.transition))
+        },
+        predictivePopExitTransition = { edge ->
+            if (isSettingsReturn()) slideOutHorizontally(tween(Motion.transition, easing = LinearEasing)) {
+                if (edge == BackEventCompat.EDGE_LEFT) it else -it
+            } else fadeOut(tween(Motion.transition))
+        },
+    ) {
+        composable(SettingsUnderlayRoute) { Box(Modifier.fillMaxSize()) }
+        destinations()
+    }
+}
+
+@Composable
+internal fun JournalNotices(notices: SnackbarHostState, modifier: Modifier = Modifier) {
+    Box(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = Space.lg)
+        .padding(bottom = Metric.navigation + Space.lg), contentAlignment = Alignment.BottomCenter) {
+        SnackbarHost(notices) { notice ->
+            val colors = LocalJournalColors.current
+            Text(notice.visuals.message, modifier.background(colors.textPrimary, JournalShape.control)
+                .padding(Space.md), style = JournalType.secondary, color = colors.background)
+        }
+    }
+}

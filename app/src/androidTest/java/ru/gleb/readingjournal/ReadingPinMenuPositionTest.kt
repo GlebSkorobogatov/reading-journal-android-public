@@ -5,6 +5,7 @@ import android.content.res.Configuration
 import android.graphics.Rect as AndroidRect
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.click
@@ -21,8 +22,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
-import ru.gleb.readingjournal.app.MainActivity
-import ru.gleb.readingjournal.app.ShellViewModel
+import ru.gleb.readingjournal.testing.FixtureActivity
+import ru.gleb.readingjournal.app.FixtureShellViewModel
 import ru.gleb.readingjournal.app.ThemeMode
 import ru.gleb.readingjournal.demo.DemoAction
 import ru.gleb.readingjournal.demo.DemoScenario
@@ -33,7 +34,8 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 class ReadingPinMenuPositionTest {
-    @get:Rule val rule = createAndroidComposeRule<MainActivity>()
+    init { FixtureActivity.render = { ru.gleb.readingjournal.app.JournalApp() } }
+    @get:Rule val rule = createAndroidComposeRule<FixtureActivity>()
 
     @Test fun portraitMenuFollowsEachButtonAndOpensAboveAtTheWindowEdge() =
         LibraryTestTrace("ui04-pin-menu-geometry-portrait").use { trace ->
@@ -77,16 +79,36 @@ class ReadingPinMenuPositionTest {
         LibraryTestTrace("ui04-pin-menu-geometry-large-font").use { trace ->
             withDisplaySettings(trace) {
                 selectDemo(DemoScenario.LONG_TEXT)
+                rule.waitForIdle()
                 for (orientation in listOf(Configuration.ORIENTATION_PORTRAIT, Configuration.ORIENTATION_LANDSCAPE)) {
-                    setDisplay(trace, orientation, 2f)
+                    setDisplay(trace, orientation, 1.5f)
+                    val layout = if (orientation == Configuration.ORIENTATION_PORTRAIT) "portrait" else "landscape"
                     for (mode in listOf(ThemeMode.LIGHT, ThemeMode.DARK)) {
-                        selectTheme(mode)
-                        scrollToBook("atlas")
-                        rule.onNodeWithText("Долгое путешествие исследователя", substring = true).assertIsDisplayed()
-                        checkPopup(trace, "atlas", pinned = true, Side.EITHER)
-                        val layout = if (orientation == Configuration.ORIENTATION_PORTRAIT) "portrait" else "landscape"
-                        trace.capture("ui04-fix08-long-title-${mode.name.lowercase()}-$layout-font2")
-                        dismissWithBack(trace, "atlas")
+                        val name = "ui04-fix08-long-title-${mode.name.lowercase()}-$layout-font1.5"
+                        try {
+                            selectTheme(mode)
+                            rule.onNodeWithTag("theme-${mode == ThemeMode.DARK}").assertExists()
+                            val config = rule.runOnIdle {
+                                assertEquals(DemoScenario.LONG_TEXT, model().state.value.scenario)
+                                Configuration(rule.activity.resources.configuration)
+                            }
+                            assertEquals(orientation, config.orientation)
+                            assertEquals(1.5f, config.fontScale, .01f)
+                            trace.note("LONG_TEXT theme=$mode layout=$layout font=${config.fontScale}")
+                            scrollToBook("atlas")
+                            val title = rule.onNodeWithText("Долгое путешествие исследователя", substring = true)
+                            val range = feed().fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
+                            trace.note("atlas scroll=${rule.runOnUiThread { range.value() }} frame=${windowFrame()}")
+                            trace.note("atlas card=${rule.onNodeWithTag("book-atlas").screenBounds()} " +
+                                "title=${title.screenBounds()} button=${button("atlas").screenBounds()}")
+                            title.assertIsDisplayed()
+                            checkPopup(trace, "atlas", pinned = true, Side.EITHER)
+                            trace.capture(name)
+                            dismissWithBack(trace, "atlas")
+                        } catch (failure: Throwable) {
+                            runCatching { trace.capture("failed-$name") }.exceptionOrNull()?.let(failure::addSuppressed)
+                            throw failure
+                        }
                     }
                 }
             }
@@ -143,38 +165,54 @@ class ReadingPinMenuPositionTest {
     }
 
     private fun withDisplaySettings(trace: LibraryTestTrace, block: () -> Unit) {
+        val activity = trace.awaitWindow(rule, "initial")
         val originalFont = trace.shell("settings get system font_scale").trim()
-        val originalOrientation = rule.activity.requestedOrientation
-        val original = Configuration(rule.activity.resources.configuration)
-        try {
-            block()
-        } finally {
-            if (originalFont == "null") trace.shell("settings delete system font_scale")
-            else trace.shell("settings put system font_scale $originalFont")
-            rule.runOnUiThread { rule.activity.requestedOrientation = originalOrientation }
-            waitForDisplay(original.orientation, original.fontScale)
-        }
+        val requested = rule.runOnUiThread { activity.requestedOrientation }
+        val original = rule.runOnUiThread { Configuration(activity.resources.configuration) }
+        withRestoration(
+            { setFont(trace, original.fontScale, originalFont.takeUnless { it == "null" } ?: original.fontScale.toString()) },
+            { setOrientation(trace, original.orientation, original.fontScale, requested) },
+            // Settle the actual scale before removing a key that was absent at startup.
+            { if (originalFont == "null") trace.shell("settings delete system font_scale") },
+            {
+                trace.awaitWindow(rule, "restored display") {
+                    it.orientation == original.orientation && abs(it.fontScale - original.fontScale) < .01f
+                }
+                assertEquals(originalFont, trace.shell("settings get system font_scale").trim())
+            },
+            test = block,
+        )
     }
 
     private fun setDisplay(trace: LibraryTestTrace, orientation: Int, font: Float) {
-        trace.shell("settings put system font_scale $font")
-        rule.runOnUiThread {
-            rule.activity.requestedOrientation = if (orientation == Configuration.ORIENTATION_PORTRAIT)
-                ActivityInfo.SCREEN_ORIENTATION_PORTRAIT else ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
-        }
-        waitForDisplay(orientation, font)
+        setFont(trace, font, font.toString())
+        val requested = if (orientation == Configuration.ORIENTATION_PORTRAIT)
+            ActivityInfo.SCREEN_ORIENTATION_PORTRAIT else ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+        setOrientation(trace, orientation, font, requested)
     }
 
-    private fun waitForDisplay(orientation: Int, font: Float) {
-        rule.waitUntil(30_000) {
-            val config = rule.activity.resources.configuration
-            config.orientation == orientation && abs(config.fontScale - font) < .01f
+    private fun setFont(trace: LibraryTestTrace, font: Float, setting: String) {
+        val replaced = rule.runOnUiThread {
+            rule.activity.takeIf { abs(it.resources.configuration.fontScale - font) >= .01f }
         }
-        rule.waitForIdle()
+        trace.shell("settings put system font_scale $setting")
+        trace.awaitWindow(rule, "font=$font", replaced) { abs(it.fontScale - font) < .01f }
+    }
+
+    private fun setOrientation(trace: LibraryTestTrace, orientation: Int, font: Float, requested: Int) {
+        val replaced = rule.runOnUiThread {
+            val current = rule.activity
+            val previous = current.takeIf { it.resources.configuration.orientation != orientation }
+            current.requestedOrientation = requested
+            previous
+        }
+        trace.awaitWindow(rule, "orientation=$orientation font=$font", replaced) {
+            it.orientation == orientation && abs(it.fontScale - font) < .01f
+        }
     }
 
     private fun selectTheme(theme: ThemeMode) = rule.runOnIdle {
-        ViewModelProvider(rule.activity)[ShellViewModel::class.java].selectTheme(theme)
+        ViewModelProvider(rule.activity)[FixtureShellViewModel::class.java].selectTheme(theme)
     }
 
     private fun selectDemo(scenario: DemoScenario) = rule.runOnIdle {
@@ -182,9 +220,10 @@ class ReadingPinMenuPositionTest {
     }
 
     private fun scrollToBook(id: String) {
-        val index = model().state.value.reading.books.indexOfFirst { it.id.value == id }
+        val index = rule.runOnIdle { model().state.value.reading.books.indexOfFirst { it.id.value == id } }
         assertTrue("Book $id is present in the fixture", index >= 0)
         feed().performScrollToIndex(index + 1)
+        rule.waitForIdle()
     }
 
     private fun model() = ViewModelProvider(rule.activity)[ReadingDemoViewModel::class.java]

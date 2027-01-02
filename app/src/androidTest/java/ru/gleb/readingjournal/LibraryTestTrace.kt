@@ -1,13 +1,23 @@
 package ru.gleb.readingjournal
 
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.os.Handler
+import android.os.Looper
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.util.Log
+import android.view.Choreographer
+import androidx.compose.ui.test.junit4.AndroidComposeTestRule
+import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
+import androidx.test.runner.lifecycle.Stage
+import ru.gleb.readingjournal.testing.FixtureActivity
 import java.io.Closeable
 import java.io.File
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.Executors
 import java.util.concurrent.FutureTask
@@ -15,11 +25,12 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
+import kotlin.math.abs
 
 /** Leaves markers even if the test thread stops returning from Compose or UiAutomation. */
-internal class LibraryTestTrace(private val scenario: String) : Closeable {
+internal class LibraryTestTrace(private val scenario: String, stage: String = "ui03") : Closeable {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
-    private val directory = File(instrumentation.targetContext.filesDir, "screenshots/ui03/${BuildConfig.SOURCE_SHA}")
+    private val directory = File(instrumentation.targetContext.filesDir, "screenshots/$stage/${BuildConfig.SOURCE_SHA}")
     private val traceFile = File(directory, "$scenario.txt")
     private val watchdog = Executors.newSingleThreadScheduledExecutor { task ->
         Thread(task, "ui03-test-watchdog").apply { isDaemon = true }
@@ -137,4 +148,116 @@ internal class LibraryTestTrace(private val scenario: String) : Closeable {
         private const val STALL_SECONDS = 75L
         private const val PLATFORM_SECONDS = 30L
     }
+}
+
+/**
+ * Do not query semantics while Android may still detach the old Compose root.
+ * The frame source belongs to the main looper, not to either Activity's View.
+ */
+internal fun LibraryTestTrace.awaitWindow(
+    rule: ComposeTestRule,
+    description: String,
+    replaced: FixtureActivity? = null,
+    timeoutMillis: Long = 30_000,
+    matches: (Configuration) -> Boolean = { true },
+): FixtureActivity {
+    val ready = CompletableFuture<FixtureActivity>()
+    val last = AtomicReference("no frame")
+    val callback = object : Choreographer.FrameCallback {
+        override fun doFrame(frameTimeNanos: Long) {
+            if (ready.isDone) return
+            try {
+                val activity = ActivityLifecycleMonitorRegistry.getInstance()
+                    .getActivitiesInStage(Stage.RESUMED).filterIsInstance<FixtureActivity>().singleOrNull()
+                if (activity != null) {
+                    val decor = activity.window.decorView
+                    val config = activity.resources.configuration
+                    last.set("$activity font=${config.fontScale} orientation=${config.orientation} " +
+                        "night=${config.uiMode and Configuration.UI_MODE_NIGHT_MASK} dpi=${config.densityDpi} " +
+                        "decor=${decor.width}x${decor.height} attached=${decor.isAttachedToWindow} focus=${decor.hasWindowFocus()}")
+                    if ((replaced == null || activity !== replaced && replaced.isDestroyed) &&
+                        !activity.isFinishing && !activity.isDestroyed && matches(config) &&
+                        decor.isAttachedToWindow && decor.hasWindowFocus() && decor.isShown &&
+                        decor.isLaidOut && !decor.isLayoutRequested && decor.width > 0 && decor.height > 0 &&
+                        (decor.width > decor.height) == (config.orientation == Configuration.ORIENTATION_LANDSCAPE)
+                    ) {
+                        ready.complete(activity)
+                        return
+                    }
+                } else last.set("no unique RESUMED FixtureActivity")
+                Choreographer.getInstance().postFrameCallback(this)
+            } catch (failure: Throwable) {
+                ready.completeExceptionally(failure)
+            }
+        }
+    }
+    val activity = step("RESUMED window $description") {
+        Handler(Looper.getMainLooper()).post { Choreographer.getInstance().postFrameCallback(callback) }
+        try {
+            ready.get(timeoutMillis, TimeUnit.MILLISECONDS).also { note("READY ${last.get()}") }
+        } catch (timeout: TimeoutException) {
+            throw AssertionError("Waiting for $description, last ${last.get()}", timeout)
+        } catch (failure: ExecutionException) {
+            throw failure.cause ?: failure
+        } finally {
+            ready.cancel(false)
+        }
+    }
+    step("Compose idle $description") { rule.waitForIdle() }
+    return activity
+}
+
+/** Restore both the effective scale and the original setting, including an absent key. */
+internal fun LibraryTestTrace.withFixtureDisplay(rule: AndroidComposeTestRule<*, FixtureActivity>, test: (Float) -> Unit) {
+    val host = awaitWindow(rule, "initial display")
+    val original = rule.runOnUiThread { Configuration(host.resources.configuration) }
+    val requested = rule.runOnUiThread { host.requestedOrientation }
+    val setting = shell("settings get system font_scale").trim()
+    val scale = if (setting == "null") original.fontScale.toString() else setting
+    // Observe the system policy separately from the Activity's requested orientation.
+    fun noteAutoRotation(phase: String) {
+        val raw = shell("settings get system accelerometer_rotation").trim()
+        note("REL02L_$phase accelerometer_rotation=$raw")
+    }
+    noteAutoRotation("BEFORE")
+    var replaced: FixtureActivity? = null
+    withRestoration(
+        {
+            replaced = rule.runOnUiThread {
+                rule.activity.takeIf { abs(it.resources.configuration.fontScale - original.fontScale) >= .01f }
+            }
+        },
+        { shell("settings put system font_scale $scale") },
+        { awaitWindow(rule, "original font", replaced) { abs(it.fontScale - original.fontScale) < .01f } },
+        {
+            replaced = rule.runOnUiThread {
+                val current = rule.activity
+                val previous = current.takeIf { it.resources.configuration.orientation != original.orientation }
+                current.requestedOrientation = requested
+                previous
+            }
+        },
+        {
+            awaitWindow(rule, "original orientation and font", replaced) {
+                it.orientation == original.orientation && abs(it.fontScale - original.fontScale) < .01f
+            }
+        },
+        // Deleting while the active scale is still changing can persist Android's default.
+        { if (setting == "null") shell("settings delete system font_scale") },
+        {
+            val restored = shell("settings get system font_scale").trim()
+            check(restored == setting) { "font_scale: expected $setting, found $restored" }
+        },
+        { noteAutoRotation("AFTER") },
+    ) { test(original.fontScale) }
+}
+
+// Attempt every restoration even on failure. Keep the original assertion as the primary error.
+internal fun withRestoration(vararg restore: () -> Unit, test: () -> Unit) {
+    var failure = runCatching(test).exceptionOrNull()
+    for (action in restore) {
+        val error = runCatching(action).exceptionOrNull() ?: continue
+        if (failure == null) failure = error else failure.addSuppressed(error)
+    }
+    failure?.let { throw it }
 }
