@@ -214,6 +214,12 @@ internal fun LibraryTestTrace.withFixtureDisplay(rule: AndroidComposeTestRule<*,
     val requested = rule.runOnUiThread { host.requestedOrientation }
     val setting = shell("settings get system font_scale").trim()
     val scale = if (setting == "null") original.fontScale.toString() else setting
+    // Observe the system policy separately from the Activity's requested orientation.
+    fun noteAutoRotation(phase: String) {
+        val raw = shell("settings get system accelerometer_rotation").trim()
+        note("REL02L_$phase accelerometer_rotation=$raw")
+    }
+    noteAutoRotation("BEFORE")
     var replaced: FixtureActivity? = null
     withRestoration(
         {
@@ -242,6 +248,7 @@ internal fun LibraryTestTrace.withFixtureDisplay(rule: AndroidComposeTestRule<*,
             val restored = shell("settings get system font_scale").trim()
             check(restored == setting) { "font_scale: expected $setting, found $restored" }
         },
+        { noteAutoRotation("AFTER") },
     ) { test(original.fontScale) }
 }
 
